@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package depchain;
+
+option java_package = "depchain";
+option java_multiple_files = true;
+
+message Message {
+    string msg = 1;
+    uint64 seq = 2;
+    string senderId = 3;
+    bytes mac = 4;        
+    bytes signature = 5;  
+}
