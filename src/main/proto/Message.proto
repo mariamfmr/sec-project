@@ -9,6 +9,8 @@ message Message {
     string msg = 1;
     uint64 seq = 2;
     string senderId = 3;
-    bytes mac = 4;        
-    bytes signature = 5;  
+    bytes mac = 4;
+    bytes signature = 5;
+    bool ack = 6;
+    uint64 ackSeq = 7;
 }
