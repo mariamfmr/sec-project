@@ -4,7 +4,7 @@ import depchain.Message;
 import com.google.protobuf.ByteString;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
-import pt.tecnico.depchain.crypto.Membership;
+import pt.tecnico.depchain.membership.Membership;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
