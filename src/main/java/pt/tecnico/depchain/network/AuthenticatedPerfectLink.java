@@ -122,7 +122,7 @@ public final class AuthenticatedPerfectLink {
             boolean sigOk = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
             if (!macOk || !sigOk) throw new SecurityException("auth failed");
 
-            // TODO: replay protection
+            if (Membership.isReplay(senderId, msg.getSeq())) throw new SecurityException("replay detected");
 
             long ackSeq = msg.getSeq();
             byte[] ackPayload = payloadBytes(myId, ackSeq, "");

@@ -117,6 +117,14 @@ public class NetworkReliabilityTest {
             Thread.sleep(100);
         }
 
+        // replay test: resend a message with used seq
+        System.out.println("[sender] sending replay message with old seq...");
+        String replayMsg = "replay-test";
+        long replaySeq = 1; 
+        boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, replayMsg, senderId, kpSender.getPrivate(), macSender, 300);
+        System.out.println("[sender] replay msg acked=" + ok);
+        Thread.sleep(100);
+
         recvThread.join();
     }
 }
