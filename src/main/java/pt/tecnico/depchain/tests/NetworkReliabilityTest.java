@@ -91,6 +91,7 @@ public class NetworkReliabilityTest {
         // ids and ports
         String senderId = "node1";
         String recvId = "node2";
+        int senderPort = 8999;
         int recvPort = 9000;
 
         // generate keys and mac keys
@@ -100,8 +101,8 @@ public class NetworkReliabilityTest {
         byte[] macRecv = CryptoUtils.generateHmacKey();
 
         // register membership
-        Membership.register(senderId, kpSender.getPublic(), macSender);
-        Membership.register(recvId, kpRecv.getPublic(), macRecv);
+        Membership.register(senderId, kpSender.getPublic(), macSender, "localhost", senderPort);
+        Membership.register(recvId, kpRecv.getPublic(), macRecv, "localhost", recvPort);
 
         // start unreliable receiver (drops 30% of packets)
         Thread recvThread = new Thread(new UnreliableReceiver(recvPort, 0.3, recvId, kpRecv.getPrivate(), macRecv, 20));
