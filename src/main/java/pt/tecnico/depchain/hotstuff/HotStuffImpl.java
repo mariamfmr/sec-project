@@ -11,6 +11,8 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+// TO-DO do a wait until received quorum of votes instead of just counting them in collectVote, to avoid busy waiting
+
 /*
   - leader rotation round-robin
   - propose -> replicas send VOTE to leader
@@ -33,15 +35,11 @@ public class HotStuffImpl {
     private final int n;
     private final int f;
 
-    public HotStuffImpl(String id, KeyPair keyPair) {
+    public HotStuffImpl(String id, byte[] macKey, KeyPair keyPair) {
         this.id = id;
         this.privKey = keyPair.getPrivate();
         this.keyPair = keyPair;
-        try {
-            this.macKey = CryptoUtils.generateHmacKey(); // testing only
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        this.macKey = macKey;
         // load members from Membership
         this.members = new ArrayList<>(Membership.getMembersPorts().keySet());
         Collections.sort(this.members); // deterministic order
@@ -51,11 +49,15 @@ public class HotStuffImpl {
         this.f = (n - 1) / 3;
     }
 
-    private int currentLeaderIndex() {
+    public boolean isLeader() {
+        return id.equals(currentLeaderId());
+    }
+
+    public int currentLeaderIndex() {
         return round.get() % n;
     }
 
-    private String currentLeaderId() {
+    public String currentLeaderId() {
         return members.get(currentLeaderIndex());
     }
 
@@ -182,14 +184,5 @@ public class HotStuffImpl {
         for (String id : Membership.getPublicKeyIds()) {
             System.out.println("- " + id);  
         }
-
-        // Run hotstuff for id provided
-        String id = args[0];
-        Membership member = Membership.getMember(id);
-        if (member == null) {
-            System.err.println("Unknown member id: " + id);
-            return;
-        }
-
     }
 }

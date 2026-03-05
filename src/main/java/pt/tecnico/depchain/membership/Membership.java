@@ -8,6 +8,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
 
+import java.security.*;
+import java.security.spec.*;
+
 import pt.tecnico.depchain.crypto.CryptoUtils;
 
 import java.io.BufferedReader;
@@ -62,16 +65,19 @@ public final class Membership {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] parts = line.split(",", -1);
-                if (parts.length < 5) continue;
+                if (parts.length < 6) continue;
                 String id = parts[0].trim();
                 String b64Pub = parts[3].trim();
-                String b64Mac = parts[4].trim();
+                String b64Priv = parts[4].trim(); 
+                String b64Mac = parts[5].trim();
                 byte[] pubBytes = Base64.getDecoder().decode(b64Pub);
                 byte[] macBytes = Base64.getDecoder().decode(b64Mac);
                 PublicKey pk = CryptoUtils.bytesToPublicKey(pubBytes);
+                // PrivateKey sk = CryptoUtils.bytesToPrivateKey(Base64.getDecoder().decode(b64Priv));
+                KeyPair keyPair = new KeyPair(pk, null);
                 String host = parts[1].trim();
                 int port = Integer.parseInt(parts[2].trim());
-                register(id, pk, macBytes, host, port);
+                register(id, keyPair.getPublic(), macBytes, host, port);
             }
         }
     }
@@ -98,6 +104,22 @@ public final class Membership {
         return MAC_KEYS.get(id);
     }
 
+    public static String getId(String host, int port) {
+        for (String id : HOSTS.keySet()) {
+            if (HOSTS.get(id).equals(host) && PORTS.get(id) == port) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    public static KeyPair getKeyPair(String id) {
+        PublicKey pk = PUBLIC_KEYS.get(id);
+        byte[] mac = MAC_KEYS.get(id);
+        if (pk == null || mac == null) return null;
+        return new KeyPair(pk, null); // private key is not stored in Membership
+    }
+
     public static String getHost(String id) { return HOSTS.get(id); }
     
     public static Integer getPort(String id) { return PORTS.get(id); }
@@ -108,5 +130,22 @@ public final class Membership {
 
     public static Map<String, String> getMembersHosts() {
         return new HashMap<>(HOSTS);
+    }
+
+    public static void main(String[] args) throws Exception {
+        //Given all public keys generate corresponding priv keys and print to terminal
+        String csvFile = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
+        loadCsvFile(csvFile);
+        System.out.println("Loaded members:");
+        for (String id : getPublicKeyIds()) {
+            System.out.println("- " + id);
+            KeyPair keyPair = getKeyPair(id);
+            if (keyPair != null) {
+                KeyPair kp = CryptoUtils.generateECKeyPair();
+                System.out.println("  Generated new key pair for " + id + ":");
+                System.out.println("  Public Key: " + Base64.getEncoder().encodeToString(CryptoUtils.publicKeyToBytes(kp.getPublic())));
+                System.out.println("  Private Key: " + Base64.getEncoder().encodeToString(kp.getPrivate().getEncoded()));
+            }
+        }
     }
 }
