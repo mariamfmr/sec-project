@@ -5,23 +5,54 @@ import com.google.protobuf.ByteString;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
 
-import java.net.DatagramPacket;
 import java.net.DatagramSocket;
-import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 
+/**
+ * AuthenticatedPerfectLink — top-most network layer.
+ *
+ * Adds HMAC + ECDSA authentication on top of {@link PerfectLink}. Only
+ * messages whose MAC and signature both verify are delivered to the caller.
+ * ACKs are also authenticated and verified here; lower layers treat them as
+ * opaque {@link Message} objects.
+ *
+ * Layer stack (top → bottom):
+ *   AuthenticatedPerfectLink  ← auth (HMAC + ECDSA)
+ *       └─ PerfectLink        ← de-duplication (replay detection)
+ *           └─ StubbornLink   ← retry loop until ACK
+ *               └─ FairLossLink ← raw UDP send / receive
+ *
+ * Properties:
+ *  - Authenticated perfect delivery: messages are delivered if and only if
+ *    they were sent by the claimed sender and have not been replayed.
+ */
 public final class AuthenticatedPerfectLink {
 
-    private static final int BYTE_SIZE = 8192;
+    private final PerfectLink pl;
+    private final FairLossLink fll;
 
-    // doesn't break abstraction I think, 
-    // even TCP has a max retries because of resource consumption
-    private static final int MAX_RETRIES = 15; 
+    public AuthenticatedPerfectLink(PerfectLink pl, FairLossLink fll) {
+        this.pl = pl;
+        this.fll = fll;
+    }
 
-    private AuthenticatedPerfectLink() {}
+    /**
+     * Convenience factory: builds the full
+     * FairLossLink → StubbornLink → PerfectLink → APL chain with defaults.
+     */
+    public static AuthenticatedPerfectLink createDefault() {
+        FairLossLink fll = new FairLossLink();
+        StubbornLink sl  = new StubbornLink(fll);
+        PerfectLink  pl  = new PerfectLink(sl);
+        return new AuthenticatedPerfectLink(pl, fll);
+    }
+
+    // -------------------------------------------------------------------------
+    // Pure (stateless) helpers — kept static; used directly by tests
+    // -------------------------------------------------------------------------
 
     public static byte[] payloadBytes(String senderId, long seq, String content) {
         String header = senderId + "|" + Long.toUnsignedString(seq) + "|";
@@ -57,85 +88,100 @@ public final class AuthenticatedPerfectLink {
                 .build();
     }
 
-    public static Message buildAuthenticatedMessage(String content, long seq, String senderId, PrivateKey sk, byte[] macKey) throws Exception {
+    public static Message buildAuthenticatedMessage(String content, long seq, String senderId,
+                                                     PrivateKey sk, byte[] macKey) throws Exception {
         byte[] payload = payloadBytes(senderId, seq, content);
-        byte[] mac = CryptoUtils.hmac(payload, macKey);
-        byte[] sig = CryptoUtils.sign(payload, sk);
-
+        byte[] mac     = CryptoUtils.hmac(payload, macKey);
+        byte[] sig     = CryptoUtils.sign(payload, sk);
         return createDataMessage(content, seq, senderId, mac, sig);
     }
 
-    public static boolean sendWithAck(String host, int port, String content, String senderId, PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
-        long seq = SequenceManager.next(senderId); // TODO: per-sender sequence numbers for replay protection
+    // -------------------------------------------------------------------------
+    // Instance methods
+    // -------------------------------------------------------------------------
+
+    /**
+     * Send {@code content} to {@code host:port} with authenticated retries.
+     *
+     * Builds an authenticated message (HMAC + ECDSA), hands it to
+     * {@link PerfectLink#pSend} (which drives the {@link StubbornLink} retry
+     * loop), then verifies the HMAC and signature on the returned ACK.
+     *
+     * @return {@code true} if an authenticated ACK was received before retries ran out
+     */
+    public boolean aplSend(String host, int port, String content, String senderId,
+                            PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
+        long seq = SequenceManager.next(senderId);
         Message msg = buildAuthenticatedMessage(content, seq, senderId, sk, macKey);
-        byte[] out = msg.toByteArray();
 
         try (DatagramSocket sock = new DatagramSocket()) {
-            sock.setSoTimeout(timeoutMs);
-            DatagramPacket packet = new DatagramPacket(out, out.length, InetAddress.getByName(host), port);
+            StubbornLink.Received ackReceived = pl.pSend(sock, host, port, msg, seq, timeoutMs);
+            if (ackReceived == null) return false;
 
-            for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
-                sock.send(packet);
-                try {
-                    byte[] buf = new byte[BYTE_SIZE];
-                    DatagramPacket resp = new DatagramPacket(buf, buf.length);
-                    sock.receive(resp);
-                    byte[] data = Arrays.copyOf(resp.getData(), resp.getLength());
-                    Message rmsg = Message.parseFrom(data);
+            Message rmsg      = ackReceived.msg();
+            String ackSender  = rmsg.getSenderId();
+            PublicKey pk      = Membership.getPublicKey(ackSender);
+            byte[] remoteKey  = Membership.getMacKey(ackSender);
+            if (pk == null || remoteKey == null) return false;
 
-                    if (!rmsg.getAck()) continue;
-                    if (rmsg.getAckSeq() != seq) continue;
-
-                    String ackSender = rmsg.getSenderId();
-                    PublicKey pk = Membership.getPublicKey(ackSender);
-                    byte[] macKeyRemote = Membership.getMacKey(ackSender);
-                    if (pk == null || macKeyRemote == null) continue;
-
-                    byte[] payload = payloadBytes(ackSender, rmsg.getAckSeq(), "");
-                    boolean macOk = Arrays.equals(CryptoUtils.hmac(payload, macKeyRemote), rmsg.getMac().toByteArray());
-                    boolean sigOk = CryptoUtils.verify(payload, rmsg.getSignature().toByteArray(), pk);
-
-                    if (macOk && sigOk) return true;
-                } catch (java.net.SocketTimeoutException ste) {
-                    // retry
-                }
-            }
+            byte[] payload = payloadBytes(ackSender, rmsg.getAckSeq(), "");
+            boolean macOk  = Arrays.equals(CryptoUtils.hmac(payload, remoteKey), rmsg.getMac().toByteArray());
+            boolean sigOk  = CryptoUtils.verify(payload, rmsg.getSignature().toByteArray(), pk);
+            return macOk && sigOk;
         }
-        return false;
     }
 
-    public static Message receiveAndAck(int listenPort, String myId, PrivateKey mySk, byte[] myMacKey) throws Exception {
-        byte[] buf = new byte[BYTE_SIZE];
+    /**
+     * Block on {@code listenPort} until one valid, authenticated, non-replayed
+     * message arrives, send back an authenticated ACK, and return the message.
+     *
+     * Flow:
+     *  1. {@link PerfectLink#pDeliver} → raw receive + replay check
+     *  2. Verify HMAC + ECDSA signature on the data message
+     *  3. Build authenticated ACK and send it one-shot via {@link FairLossLink}
+     *     (no retry: if the ACK is lost the sender's StubbornLink retransmits
+     *     the data message, which triggers a fresh ACK)
+     */
+    public Message aplReceive(int listenPort, String myId, PrivateKey mySk, byte[] myMacKey) throws Exception {
         try (DatagramSocket sock = new DatagramSocket(listenPort)) {
-            DatagramPacket packet = new DatagramPacket(buf, buf.length);
-            sock.receive(packet);
-            byte[] data = Arrays.copyOf(packet.getData(), packet.getLength());
-            Message msg = Message.parseFrom(data);
+            StubbornLink.Received received = pl.pDeliver(sock); // replay-checked
+            Message msg = received.msg();
 
-            String senderId = msg.getSenderId();
-            PublicKey pk = Membership.getPublicKey(senderId);
-            byte[] macKey = Membership.getMacKey(senderId);
+            String senderId  = msg.getSenderId();
+            PublicKey pk     = Membership.getPublicKey(senderId);
+            byte[] macKey    = Membership.getMacKey(senderId);
             if (pk == null || macKey == null) throw new SecurityException("unknown sender");
 
-            byte[] payload = payloadBytes(senderId, msg.getSeq(), msg.getMsg());
-            boolean macOk = Arrays.equals(CryptoUtils.hmac(payload, macKey), msg.getMac().toByteArray());
-            boolean sigOk = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
+            byte[] payload  = payloadBytes(senderId, msg.getSeq(), msg.getMsg());
+            boolean macOk   = Arrays.equals(CryptoUtils.hmac(payload, macKey), msg.getMac().toByteArray());
+            boolean sigOk   = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
             if (!macOk || !sigOk) throw new SecurityException("auth failed");
 
-            if (Membership.isReplay(senderId, msg.getSeq())) throw new SecurityException("replay detected");
-
-            long ackSeq = msg.getSeq();
+            // Send authenticated ACK back one-shot to the sender's address/port
+            long ackSeq       = msg.getSeq();
             byte[] ackPayload = payloadBytes(myId, ackSeq, "");
-            byte[] ackMac = CryptoUtils.hmac(ackPayload, myMacKey);
-            byte[] ackSig = CryptoUtils.sign(ackPayload, mySk);
+            byte[] ackMac     = CryptoUtils.hmac(ackPayload, myMacKey);
+            byte[] ackSig     = CryptoUtils.sign(ackPayload, mySk);
+            Message ack       = createAckMessage(myId, ackSeq, ackMac, ackSig);
 
-            Message ack = createAckMessage(myId, ackSeq, ackMac, ackSig);
-
-            byte[] ackBytes = ack.toByteArray();
-            DatagramPacket ackPacket = new DatagramPacket(ackBytes, ackBytes.length, packet.getAddress(), packet.getPort());
-            sock.send(ackPacket);
+            fll.flSend(sock, received.srcAddr().getHostAddress(), received.srcPort(), ack.toByteArray());
 
             return msg;
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Backward-compatible static shims
+    // (HotStuffImpl and NetworkReliabilityTest call these directly)
+    // -------------------------------------------------------------------------
+
+    public static boolean sendWithAck(String host, int port, String content, String senderId,
+                                       PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
+        return createDefault().aplSend(host, port, content, senderId, sk, macKey, timeoutMs);
+    }
+
+    public static Message receiveAndAck(int listenPort, String myId,
+                                         PrivateKey mySk, byte[] myMacKey) throws Exception {
+        return createDefault().aplReceive(listenPort, myId, mySk, myMacKey);
     }
 }

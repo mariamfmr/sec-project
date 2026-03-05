@@ -9,7 +9,7 @@ public class MainLoop implements Runnable  {
     private Thread executorThread;
     private int round;
     
-    public MainLoop(HotStuffNodeMain main) {
+    public MainLoop() {
 		this.has_work       = false;
         this.round          = 0;
         this.executorThread = new Thread(() -> executorLoop(), "MainLoop-Executor");
