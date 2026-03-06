@@ -5,54 +5,28 @@ import java.util.Set;
 /**
  * Proposal
  *  ├─ block
- *  ├─ QC
- *  └─ leaderId
+ *  └─ QC
  */
 public class Proposal {
-    // New structure
     private final Block block;
-    private final QuorumCertificate qc;
-    private final String leaderId;
-
-    // Backward-compatible aliases (optional but useful to avoid breaking existing code)
-    public final String id;
-    public final Set<String> commands;
-    public final String proposerId;
-    public final String parent;
     public final int viewNumber;
-    public final String justification;
+    public final QuorumCertificate justification;
 
-    public Proposal(Block block, QuorumCertificate qc, String leaderId) {
+    public Proposal(Block block, QuorumCertificate qc, int curRound) {
         this.block = block;
-        this.qc = qc;
-        this.leaderId = leaderId;
-
-        this.id = block != null ? block.getId() : null;
-        this.commands = block != null ? block.getCommands() : null;
-        this.proposerId = leaderId;
-        this.parent = block != null ? block.getParent() : null;
-        this.viewNumber = block != null ? block.getRound() : 0;
-        this.justification = qc != null ? qc.getBlockId() : null;
+        this.viewNumber = curRound;
+        this.justification = qc;
     }
 
     public Block getBlock() {
         return block;
     }
 
-    public QuorumCertificate getQc() {
-        return qc;
+    public QuorumCertificate getJustification() {
+        return justification;
     }
 
-    public String getLeaderId() {
-        return leaderId;
-    }
-
-    // Convenience methods
-    public String getParent() {
-        return block != null ? block.getParent() : null;
-    }
-
-    public int getViewNumber() {
+    public int getRoundNumber() {
         return block != null ? block.getRound() : 0;
     }
 }
