@@ -10,6 +10,7 @@ import java.security.PrivateKey;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 // TO-DO do a wait until received quorum of votes instead of just counting them in collectVote, to avoid busy waiting
 
@@ -21,10 +22,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 */
 public class HotStuffImpl {
 
-    private final List<Proposal> ledger = Collections.synchronizedList(new ArrayList<>());
+    private final List<Proposal> ledger = Collections.synchronizedList(new ArrayList<>()); // Stores all committed proposals in order
     private final Map<String, Proposal> proposals = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> votes = new ConcurrentHashMap<>();
+    private final Map<String, Block> blocksById = new ConcurrentHashMap<>();
     private final AtomicInteger round = new AtomicInteger(0);
+    private final AtomicLong lockRound = new AtomicLong(0L); // lock round per replica
     private final String id;
     private final PrivateKey privKey;
     private final KeyPair keyPair;
@@ -65,20 +68,21 @@ public class HotStuffImpl {
         long seq = System.currentTimeMillis(); // simple proposal id
         String proposalId = id + "-" + seq;
 
-        Proposal p = new Proposal(proposalId, Collections.singleton(value), id, null, round.get(), "");
+        String parentId = ledger.isEmpty() ? null : ledger.get(ledger.size() - 1).id;
+        Block b = new Block(proposalId, parentId, Collections.singleton(value), round.get());
+        Proposal p = new Proposal(b, null, id);
+
         proposals.put(proposalId, p);
+        blocksById.put(proposalId, b);
 
         int leaderIdx = currentLeaderIndex();
         String leaderId = members.get(leaderIdx);
         String msg = "HS:PROPOSE:" + round.get() + ":" + proposalId + ":" + value;
 
         if (leaderId.equals(id)) {
-            // act as leader: broadcast propose to all replicas (including self)
             broadcast(msg, timeoutMs);
-            // leader also counts its implicit vote
             collectVote(proposalId, id, value, timeoutMs);
         } else {
-            // send to leader
             sendTo(leaderId, msg, timeoutMs);
         }
     }
@@ -101,31 +105,47 @@ public class HotStuffImpl {
 
         switch (typ) {
             case "PROPOSE": {
-                // store proposal locally
-                Proposal p = new Proposal(proposalId, Collections.singleton(value), members.get(r % n), null, r, "");
+                String parentId = ledger.isEmpty() ? null : ledger.get(ledger.size() - 1).id;
+                Block b = new Block(proposalId, parentId, Collections.singleton(value), r);
+                Proposal p = new Proposal(b, null, members.get(r % n));
+
                 proposals.put(proposalId, p);
-                // send VOTE back to leader
-                String voteMsg = "HS:VOTE:" + r + ":" + proposalId;
-                String leader = members.get(r % n);
-                sendTo(leader, voteMsg, 500);
+                blocksById.put(proposalId, b);
+
+                //  Only vote if canSign passes
+                if (canSign(p, lockRound.get(), blocksById)) {
+                    String voteMsg = "HS:VOTE:" + r + ":" + proposalId;
+                    String leader = members.get(r % n);
+                    sendTo(leader, voteMsg, 500);
+
+                    // Update lock if safe
+                    if (shouldUpdateLock(p, lockRound.get(), blocksById)) {
+                        long newLock = updateLock(p, blocksById);
+                        lockRound.set(newLock);
+                        System.out.println("[" + id + "] Lock advanced to round " + newLock);
+                    }
+                } else {
+                    System.out.println("[" + id + "] Rejected proposal " + proposalId + 
+                                     " (parentRound < lockRound=" + lockRound.get() + ")");
+                }
                 break;
             }
             case "VOTE":
-                // treat as leader: collect vote
                 collectVote(proposalId, sender, value, 500);
                 break;
+
             case "DECIDE": {
-                // append Proposal to ledger
                 Proposal decided = proposals.get(proposalId);
                 if (decided != null) {
                     ledger.add(decided);
                 } else {
-                    // fallback: create minimal Proposal from message value
-                    Proposal p = new Proposal(proposalId, Collections.singleton(value), "unknown", null, r, "");
+                    String parentId = ledger.isEmpty() ? null : ledger.get(ledger.size() - 1).id;
+                    Block b = new Block(proposalId, parentId, Collections.singleton(value), r);
+                    Proposal p = new Proposal(b, null, "unknown");
                     ledger.add(p);
                     proposals.put(proposalId, p);
+                    blocksById.put(proposalId, b);
                 }
-                // advance round on decide
                 round.incrementAndGet();
                 break;
             }
@@ -136,17 +156,30 @@ public class HotStuffImpl {
 
     private void collectVote(String proposalId, String voterId, String value, int timeoutMs) throws Exception {
         votes.computeIfAbsent(proposalId, k -> Collections.synchronizedSet(new HashSet<>())).add(voterId);
+
         Set<String> vs = votes.get(proposalId);
         int quorum = 2 * f + 1;
         if (vs.size() >= quorum) {
-            // form QC and broadcast DECIDE
+            Proposal existing = proposals.get(proposalId);
+            if (existing != null) {
+                QuorumCertificate qc = new QuorumCertificate(proposalId, Collections.emptyList());
+                Proposal withQc = new Proposal(existing.getBlock(), qc, existing.getLeaderId());
+                proposals.put(proposalId, withQc);
+            }
+
             String decide = "HS:DECIDE:" + round.get() + ":" + proposalId + ":" + value;
             broadcast(decide, timeoutMs);
-            // append locally as leader: use stored Proposal if present
+
             Proposal p = proposals.get(proposalId);
-            if (p != null) ledger.add(p);
-            else ledger.add(new Proposal(proposalId, Collections.singleton(value), id, null, round.get(), ""));
-            // advance round
+            if (p != null) {
+                ledger.add(p);
+            } else {
+                String parentId = ledger.isEmpty() ? null : ledger.get(ledger.size() - 1).id;
+                Block b = new Block(proposalId, parentId, Collections.singleton(value), round.get());
+                ledger.add(new Proposal(b, null, id));
+                blocksById.put(proposalId, b);
+            }
+
             round.incrementAndGet();
             votes.remove(proposalId);
         }
@@ -184,5 +217,52 @@ public class HotStuffImpl {
         for (String id : Membership.getPublicKeyIds()) {
             System.out.println("- " + id);  
         }
+    }
+
+    /**
+     * Resolve parent round from proposal.parent using known blocks.
+     * Returns:
+     *  - 0 for root (no parent)
+     *  - -1 if parent id is set but unknown
+     */
+    private static long getParentRound(Proposal proposal, Map<String, Block> blocksById) {
+        String parentId = proposal != null ? proposal.getParent() : null;
+        if (parentId == null) {
+            return 0L; // root
+        }
+        Block parentBlock = blocksById.get(parentId);
+        return (parentBlock != null) ? parentBlock.getRound() : -1L;
+    }
+
+    /**
+     * Check if a new proposal can pass lock rule:
+     * bNew.parentRound >= lockRound
+     */
+    public static boolean canSign(Proposal proposal, long lockRound, Map<String, Block> blocksById) {
+        return canLock(proposal, lockRound, blocksById);
+    }
+
+    /**
+     * Check if a new proposal can pass lock rule:
+     * bNew.parentRound >= lockRound
+     */
+    public static boolean canLock(Proposal newProposal, long lockRound, Map<String, Block> blocksById) {
+        long parentRound = getParentRound(newProposal, blocksById);
+        return parentRound >= lockRound;
+    }
+
+    /**
+     * Lock changes after signing iff parentRound > currentLockRound.
+     */
+    public static boolean shouldUpdateLock(Proposal proposal, long currentLockRound, Map<String, Block> blocksById) {
+        long parentRound = getParentRound(proposal, blocksById);
+        return parentRound > currentLockRound;
+    }
+
+    /**
+     * New lock round becomes parent round.
+     */
+    public static long updateLock(Proposal proposal, Map<String, Block> blocksById) {
+        return getParentRound(proposal, blocksById);
     }
 }
