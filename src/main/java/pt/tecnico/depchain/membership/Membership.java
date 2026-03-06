@@ -1,7 +1,5 @@
 package pt.tecnico.depchain.membership;
 
-import java.security.PublicKey;
-import java.security.KeyPair;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.Map;
@@ -25,6 +23,8 @@ public final class Membership {
     private static final Map<String, AtomicLong> LAST_SEQS = new ConcurrentHashMap<>();
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> PORTS = new ConcurrentHashMap<>();
+    // DH_MAC_KEYS[myId][peerId] = SHA-256(ECDH(myPriv, peerPub))
+    private static final Map<String, Map<String, byte[]>> DH_MAC_KEYS = new ConcurrentHashMap<>();
 
     private final String id;
     private final PublicKey pk;
@@ -130,6 +130,38 @@ public final class Membership {
 
     public static Map<String, String> getMembersHosts() {
         return new HashMap<>(HOSTS);
+    }
+
+    /**
+     * Eagerly derives and caches symmetric MAC keys for all known peers via ECDH.
+     *
+     * Call once at startup after membership is loaded.
+     * The cache is keyed by (myId, peerId); ECDH symmetry means
+     * getDHMacKey(A, B) == getDHMacKey(B, A) when both sides call this method.
+     *
+     * @param myId       This node's own membership ID
+     * @param myPrivKey  This node's private key
+     */
+    public static void buildDHMacKeys(String myId, PrivateKey myPrivKey) throws Exception {
+        Map<String, byte[]> myKeys = DH_MAC_KEYS.computeIfAbsent(myId, k -> new ConcurrentHashMap<>());
+        for (Map.Entry<String, PublicKey> entry : PUBLIC_KEYS.entrySet()) {
+            String peerId = entry.getKey();
+            if (peerId.equals(myId)) continue;
+            byte[] secret = CryptoUtils.performECDH(myPrivKey, entry.getValue());
+            myKeys.put(peerId, CryptoUtils.deriveSymmetricKey(secret));
+        }
+    }
+
+    /**
+     * Returns the ECDH-derived symmetric MAC key for communicating with {@code peerId},
+     * as seen from {@code myId}'s perspective.
+     *
+     * @return derived key bytes, or {@code null} if {@link #buildDHMacKeys} has not been called
+     */
+    public static byte[] getDHMacKey(String myId, String peerId) {
+        Map<String, byte[]> myKeys = DH_MAC_KEYS.get(myId);
+        if (myKeys == null) return null;
+        return myKeys.get(peerId);
     }
 
     public static void main(String[] args) throws Exception {

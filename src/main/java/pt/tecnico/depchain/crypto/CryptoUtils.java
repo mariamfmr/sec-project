@@ -6,6 +6,7 @@ import java.security.*;
 import java.security.spec.*;
 import java.security.spec.ECGenParameterSpec;
 import javax.crypto.Mac;
+import javax.crypto.KeyAgreement;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -32,6 +33,31 @@ public final class CryptoUtils {
         sig.initVerify(pk);
         sig.update(data);
         return sig.verify(signature);
+    }
+
+    /**
+     * Performs ECDH key agreement with a peer's public key.
+     *
+     * @param myPrivateKey Our EC private key
+     * @param peerPublicKey Peer's EC public key (same curve, secp256r1)
+     * @return Raw shared secret bytes (32 bytes for P-256)
+     */
+    public static byte[] performECDH(PrivateKey myPrivateKey, PublicKey peerPublicKey) throws Exception {
+        KeyAgreement ka = KeyAgreement.getInstance("ECDH");
+        ka.init(myPrivateKey);
+        ka.doPhase(peerPublicKey, true);
+        return ka.generateSecret();
+    }
+
+    /**
+     * Derives a 32-byte symmetric key from an ECDH shared secret using SHA-256.
+     *
+     * @param sharedSecret The raw ECDH shared secret
+     * @return 32-byte key suitable for use with HMAC-SHA256
+     */
+    public static byte[] deriveSymmetricKey(byte[] sharedSecret) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        return md.digest(sharedSecret);
     }
 
     public static byte[] generateHmacKey() throws Exception {

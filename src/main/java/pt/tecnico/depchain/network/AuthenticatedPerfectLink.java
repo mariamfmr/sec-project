@@ -112,7 +112,13 @@ public final class AuthenticatedPerfectLink {
     public boolean aplSend(String host, int port, String content, String senderId,
                             PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
         long seq = SequenceManager.next(senderId);
-        Message msg = buildAuthenticatedMessage(content, seq, senderId, sk, macKey);
+
+        String recipientId = Membership.getId(host, port);
+        if (recipientId == null) throw new SecurityException("unknown recipient at " + host + ":" + port);
+        byte[] dhMacKey = Membership.getDHMacKey(senderId, recipientId);
+        if (dhMacKey == null) throw new SecurityException("no DH MAC key for " + recipientId + " — call Membership.buildDHMacKeys first");
+
+        Message msg = buildAuthenticatedMessage(content, seq, senderId, sk, dhMacKey);
 
         try (DatagramSocket sock = new DatagramSocket()) {
             StubbornLink.Received ackReceived = pl.pSend(sock, host, port, msg, seq, timeoutMs);
@@ -121,7 +127,7 @@ public final class AuthenticatedPerfectLink {
             Message rmsg      = ackReceived.msg();
             String ackSender  = rmsg.getSenderId();
             PublicKey pk      = Membership.getPublicKey(ackSender);
-            byte[] remoteKey  = Membership.getMacKey(ackSender);
+            byte[] remoteKey  = Membership.getDHMacKey(senderId, ackSender);
             if (pk == null || remoteKey == null) return false;
 
             byte[] payload = payloadBytes(ackSender, rmsg.getAckSeq(), "");
@@ -149,18 +155,18 @@ public final class AuthenticatedPerfectLink {
 
             String senderId  = msg.getSenderId();
             PublicKey pk     = Membership.getPublicKey(senderId);
-            byte[] macKey    = Membership.getMacKey(senderId);
-            if (pk == null || macKey == null) throw new SecurityException("unknown sender");
+            byte[] dhMacKey  = Membership.getDHMacKey(myId, senderId);
+            if (pk == null || dhMacKey == null) throw new SecurityException("unknown sender: " + senderId);
 
             byte[] payload  = payloadBytes(senderId, msg.getSeq(), msg.getMsg());
-            boolean macOk   = Arrays.equals(CryptoUtils.hmac(payload, macKey), msg.getMac().toByteArray());
+            boolean macOk   = Arrays.equals(CryptoUtils.hmac(payload, dhMacKey), msg.getMac().toByteArray());
             boolean sigOk   = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
             if (!macOk || !sigOk) throw new SecurityException("auth failed");
 
             // Send authenticated ACK back one-shot to the sender's address/port
             long ackSeq       = msg.getSeq();
             byte[] ackPayload = payloadBytes(myId, ackSeq, "");
-            byte[] ackMac     = CryptoUtils.hmac(ackPayload, myMacKey);
+            byte[] ackMac     = CryptoUtils.hmac(ackPayload, dhMacKey);
             byte[] ackSig     = CryptoUtils.sign(ackPayload, mySk);
             Message ack       = createAckMessage(myId, ackSeq, ackMac, ackSig);
 
