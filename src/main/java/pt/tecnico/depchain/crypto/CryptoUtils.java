@@ -56,50 +56,16 @@ public final class CryptoUtils {
         return pk.getEncoded();
     }
 
-    // ===============================================================
-    // QUORUM CERTIFICATE (QC) METHODS - Normal Signatures Approach
-    // ===============================================================
-
-    /**
-     * Compute SHA-256 hash of data
-     * Used to hash blocks before signing
-     */
     public static byte[] hash(byte[] data) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         return digest.digest(data);
     }
 
-    /**
-     * Create a signature for a block as a replica
-     * 
-     * Example: Node2 signs block B1
-     *   σ2 = Sign(SK2, hash(B1))
-     * 
-     * @param blockData The block data to sign
-     * @param nodeId The ID of the signing node
-     * @param privateKey The node's private key
-     * @return A SignatureEntry containing nodeId and signature
-     */
-    public static SignatureEntry createSignature(byte[] blockData, String nodeId, PrivateKey privateKey) 
+    public static byte[] createSignature(byte[] blockData, String nodeId, PrivateKey privateKey) 
             throws Exception {
         byte[] blockHash = hash(blockData);
         byte[] signature = sign(blockHash, privateKey);
-        return new SignatureEntry(nodeId, signature);
-    }
-
-    /**
-     * Verify a single signature entry from a QC
-     * 
-     * @param entry The signature entry to verify
-     * @param blockHash The hash of the block
-     * @param publicKey The public key of the signer
-     * @return true if signature is valid
-     */
-    public static boolean verifySignatureEntry(SignatureEntry entry, 
-                                                byte[] blockHash, 
-                                                PublicKey publicKey) 
-            throws Exception {
-        return verify(blockHash, entry.getSignature(), publicKey);
+        return signature;
     }
 
     public static int calculateQuorumSize(int n, int f) {

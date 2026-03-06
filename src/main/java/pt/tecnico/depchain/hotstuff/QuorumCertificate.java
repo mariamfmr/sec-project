@@ -1,11 +1,11 @@
 package pt.tecnico.depchain.hotstuff;
 
-import pt.tecnico.depchain.crypto.SignatureEntry;
-
-import java.util.ArrayList;
 import java.util.Collections;
+import java.util.stream.Stream;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
+
 
 /**
  * QC
@@ -13,19 +13,38 @@ import java.util.stream.Collectors;
  *  └─ signatures
  */
 public class QuorumCertificate {
-    private final String blockId;
-    private final List<SignatureEntry> signatures;
+    private final String type;
+    private final Node node;
+    private final List<String> signatures;
+    private final int viewNumber;
 
-    public QuorumCertificate(String blockId, List<SignatureEntry> signatures) {
-        this.blockId = blockId;
-        this.signatures = new ArrayList<>(signatures);
+    public QuorumCertificate( Set<MSG> votes) {
+        this.type = votes.stream().findFirst().map(MSG::getType).orElse(null);
+        this.node = votes.stream().findFirst().map(MSG::getNode).orElse(null);
+        this.signatures = votes.stream()
+            .map(MSG::getPartialSignature)
+            .filter(sig -> sig != null)
+            .collect(Collectors.toList());
+        this.viewNumber = votes.stream().findFirst().map(MSG::getViewNumber).orElse(0);
     }
 
-    public String getBlockId() {
-        return blockId;
+    public String getType() {
+        return type;
     }
 
-    public List<SignatureEntry> getSignatures() {
+    public Node getNode() {
+        return node;
+    }
+
+    public int getViewNumber() {
+        return viewNumber;
+    }
+
+    public String getNodeId() {
+        return node != null ? node.getId() : "null";
+    }
+
+    public List<String> getSignatures() {
         return Collections.unmodifiableList(signatures);
     }
 
@@ -33,12 +52,18 @@ public class QuorumCertificate {
         return signatures.size();
     }
 
+    public boolean matchingQC(String type, int viewNumber) {
+        return this.type.equals(type) && this.viewNumber == viewNumber;
+    }
+
     @Override
     public String toString() {
         return "QuorumCertificate{" +
-                "blockId='" + blockId + '\'' +
+                "type='" + type + '\'' +
+                ", nodeId='" + getNodeId() + '\'' +
+                ", viewNumber=" + viewNumber +
                 ", signatures=" + signatures.stream()
-                    .map(SignatureEntry::toString)
+                    .map(String::toString)
                     .collect(Collectors.joining(", ")) +
                 '}';
     }
