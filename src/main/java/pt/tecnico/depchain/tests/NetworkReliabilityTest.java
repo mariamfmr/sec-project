@@ -54,13 +54,13 @@ public class NetworkReliabilityTest {
                     // verify
                     String senderId = msg.getSenderId();
                     PublicKey pk = Membership.getPublicKey(senderId);
-                    byte[] macKey = Membership.getMacKey(senderId);
-                    if (pk == null || macKey == null) {
+                    byte[] dhMacKey = Membership.getDHMacKey(myId, senderId);
+                    if (pk == null || dhMacKey == null) {
                         System.out.println("[receiver] unknown sender " + senderId);
                         continue;
                     }
                     byte[] payload = AuthenticatedPerfectLink.payloadBytes(senderId, msg.getSeq(), msg.getMsg().toByteArray());
-                    boolean macOk = Arrays.equals(CryptoUtils.hmac(payload, macKey), msg.getMac().toByteArray());
+                    boolean macOk = Arrays.equals(CryptoUtils.hmac(payload, dhMacKey), msg.getMac().toByteArray());
                     boolean sigOk = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
                     if (!macOk || !sigOk) {
                         System.out.println("[receiver] auth failed from " + senderId);
@@ -73,7 +73,7 @@ public class NetworkReliabilityTest {
                     // build authenticated ACK and send back to sender address/port
                     long ackSeq = msg.getSeq();
                     byte[] ackPayload = AuthenticatedPerfectLink.payloadBytes(myId, ackSeq, new byte[0]);
-                    byte[] ackMac = CryptoUtils.hmac(ackPayload, myMacKey);
+                    byte[] ackMac = CryptoUtils.hmac(ackPayload, dhMacKey);
                     byte[] ackSig = CryptoUtils.sign(ackPayload, mySk);
                     Message ack = AuthenticatedPerfectLink.createAckMessage(myId, ackSeq, ackMac, ackSig);
                     byte[] ackBytes = ack.toByteArray();
@@ -103,6 +103,10 @@ public class NetworkReliabilityTest {
         // register membership
         Membership.register(senderId, kpSender.getPublic(), macSender, "localhost", senderPort);
         Membership.register(recvId, kpRecv.getPublic(), macRecv, "localhost", recvPort);
+
+        // eagerly derive ECDH-based symmetric MAC keys for all peers
+        Membership.buildDHMacKeys(senderId, kpSender.getPrivate());
+        Membership.buildDHMacKeys(recvId, kpRecv.getPrivate());
 
         // start unreliable receiver (drops 30% of packets)
         Thread recvThread = new Thread(new UnreliableReceiver(recvPort, 0.3, recvId, kpRecv.getPrivate(), macRecv, 20));
