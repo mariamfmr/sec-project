@@ -59,7 +59,7 @@ public class NetworkReliabilityTest {
                         System.out.println("[receiver] unknown sender " + senderId);
                         continue;
                     }
-                    byte[] payload = AuthenticatedPerfectLink.payloadBytes(senderId, msg.getSeq(), msg.getMsg());
+                    byte[] payload = AuthenticatedPerfectLink.payloadBytes(senderId, msg.getSeq(), msg.getMsg().toByteArray());
                     boolean macOk = Arrays.equals(CryptoUtils.hmac(payload, macKey), msg.getMac().toByteArray());
                     boolean sigOk = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
                     if (!macOk || !sigOk) {
@@ -72,7 +72,7 @@ public class NetworkReliabilityTest {
 
                     // build authenticated ACK and send back to sender address/port
                     long ackSeq = msg.getSeq();
-                    byte[] ackPayload = AuthenticatedPerfectLink.payloadBytes(myId, ackSeq, "");
+                    byte[] ackPayload = AuthenticatedPerfectLink.payloadBytes(myId, ackSeq, new byte[0]);
                     byte[] ackMac = CryptoUtils.hmac(ackPayload, myMacKey);
                     byte[] ackSig = CryptoUtils.sign(ackPayload, mySk);
                     Message ack = AuthenticatedPerfectLink.createAckMessage(myId, ackSeq, ackMac, ackSig);
@@ -113,7 +113,7 @@ public class NetworkReliabilityTest {
         int total = 20;
         for (int i = 1; i <= total; i++) {
             String msg = "hello-" + i;
-            boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, msg, senderId, kpSender.getPrivate(), macSender, 300);
+            boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, msg.getBytes(), senderId, kpSender.getPrivate(), macSender, 300);
             System.out.println("[sender] msg " + i + " acked=" + ok);
             Thread.sleep(100);
         }
@@ -122,7 +122,7 @@ public class NetworkReliabilityTest {
         System.out.println("[sender] sending replay message with old seq...");
         String replayMsg = "replay-test";
         long replaySeq = 1; 
-        boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, replayMsg, senderId, kpSender.getPrivate(), macSender, 300);
+        boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, replayMsg.getBytes(), senderId, kpSender.getPrivate(), macSender, 300);
         System.out.println("[sender] replay msg acked=" + ok);
         Thread.sleep(100);
 

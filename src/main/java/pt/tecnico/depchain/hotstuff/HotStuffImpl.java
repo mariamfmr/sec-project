@@ -10,6 +10,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.nio.charset.StandardCharsets;
 
 // TODO do a wait until received quorum of votes instead of just counting them in collectVote, to avoid busy waiting
 // Tirar timeoutms
@@ -43,7 +44,7 @@ public class HotStuffImpl {
         this.privKey = keyPair.getPrivate();
         this.keyPair = keyPair;
         this.macKey = macKey;
-        
+
         // load members from Membership
         this.members = new ArrayList<>(Membership.getMembersPorts().keySet());
         Collections.sort(this.members); // deterministic order
@@ -106,7 +107,7 @@ public class HotStuffImpl {
         MSG msg = new MSG(PHASE_PREPARE, curProposal, highQC, curRound.get());
 
         // Broadcast message to replicas
-        broadcast(msg.toString(), timeoutMs);
+        broadcast(MSG.serialize(msg), timeoutMs);
     }
 
     /**
@@ -117,7 +118,7 @@ public class HotStuffImpl {
     private void handlePrepare(MSG msg) throws Exception {
         if (msg == null) return;
 
-        System.out.println("[REPLICA] Received PREPARE for node " + msg.getNode().getId() + " from " + msg.getNode().getId());
+        System.out.println("[REPLICA] Received PREPARE for node " + msg.getNode().getId());
 
         // If proposal is safe and extends from lockedQC, send PREPARE_VOTE to leader
         if (safeNode(msg.getNode(), msg.getJustification()) && msg.getNode().getParent().equals(msg.getJustification().getNode())) {
@@ -127,7 +128,7 @@ public class HotStuffImpl {
 
             // VOTEMSG(PREPARE, m.node, null    )
             voteMsg.setPartialSignature(null); // TODO
-            sendTo(currentLeaderId(), voteMsg.toString(), 500);
+            sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500);
         }
     }
 
@@ -151,7 +152,7 @@ public class HotStuffImpl {
 
             // Create MSG(PRE-COMMIT, null, prepareQC)
             MSG msg = new MSG(PHASE_PRECOMMIT, null, prepareQC, curRound.get());
-            broadcast(msg.toString(), 500);
+            broadcast(MSG.serialize(msg), 500);
         }
     }
 
@@ -173,7 +174,7 @@ public class HotStuffImpl {
         voteMsg.setPartialSignature(null);
 
         // Send vote to leader
-        sendTo(currentLeaderId(), voteMsg.toString(), 500);
+        sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500);
     }
 
     /**
@@ -196,7 +197,7 @@ public class HotStuffImpl {
 
             // Create MSG(COMMIT, null, precommitQC)
             MSG msg = new MSG(PHASE_COMMIT, null, precommitQC, curRound.get());
-            broadcast(msg.toString(), 500);
+            broadcast(MSG.serialize(msg), 500);
         }
     }
 
@@ -215,7 +216,7 @@ public class HotStuffImpl {
 
         // Create VOTEMSG(COMMIT_VOTE, node, null)
         MSG voteMsg = new MSG(PHASE_COMMIT_VOTE, msg.getNode(), null, msg.getViewNumber());
-        sendTo(currentLeaderId(), voteMsg.toString(), 500); //TODO
+        sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500); //TODO
     }
 
     /**
@@ -236,7 +237,7 @@ public class HotStuffImpl {
             commitQC = qc;
 
             MSG msg = new MSG(PHASE_DECIDE, null, commitQC, curRound.get());
-            broadcast(msg.toString(), 500);
+            broadcast(MSG.serialize(msg), 500);
         }
     }
     
@@ -251,11 +252,12 @@ public class HotStuffImpl {
     }
 
     // receive handlers - this should be run in a background thread by caller
-    public void onReceive(MSG msg) throws Exception {
-        
-        System.out.println("Received message with type " + msg.getType());
+    public void onReceive(byte[] data) throws Exception {
+
+        MSG msg = MSG.deserialize(data);
         String typ = msg.getType();
 
+        System.out.println("Received message with type " + typ);
         switch (typ) {
             case PHASE_PREPARE:
                 if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
@@ -356,19 +358,19 @@ public class HotStuffImpl {
     }
 
     // broadcast, sendTo, getLedger unchanged except ledger type
-    private void broadcast(String msg, int timeoutMs) throws Exception {
-        System.out.println("Broadcasting to all members: " + msg);
+    private void broadcast(byte[] msg, int timeoutMs) throws Exception {
+        System.out.println("Broadcasting to all members: " + new String(msg, StandardCharsets.UTF_8));
         for (String m : members) {
             sendTo(m, msg, timeoutMs);
         }
     }
 
-    private void sendTo(String destId, String msg, int timeoutMs) throws Exception {
+    private void sendTo(String destId, byte[] data, int timeoutMs) throws Exception {
         String host = hosts.get(destId);
         Integer port = ports.get(destId);
         if (host == null || port == null) return;
-        System.out.println("Sending to " + destId + ": " + msg);
-        AuthenticatedPerfectLink.sendWithAck(host, port, msg, id, privKey, macKey, timeoutMs);
+        System.out.println("Sending to " + destId + ": " + new String(data, StandardCharsets.UTF_8));
+        AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, macKey, timeoutMs);
     }
 
     public List<Node> getLedger() { return Collections.unmodifiableList(ledger); }

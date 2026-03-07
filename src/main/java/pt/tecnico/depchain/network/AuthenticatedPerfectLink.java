@@ -4,6 +4,7 @@ import depchain.Message;
 import com.google.protobuf.ByteString;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
+import pt.tecnico.depchain.hotstuff.MSG;
 
 import java.net.DatagramSocket;
 import java.nio.charset.StandardCharsets;
@@ -54,19 +55,19 @@ public final class AuthenticatedPerfectLink {
     // Pure (stateless) helpers — kept static; used directly by tests
     // -------------------------------------------------------------------------
 
-    public static byte[] payloadBytes(String senderId, long seq, String content) {
+    public static byte[] payloadBytes(String senderId, long seq, byte[] content) {
         String header = senderId + "|" + Long.toUnsignedString(seq) + "|";
         byte[] hb = header.getBytes(StandardCharsets.UTF_8);
-        byte[] cb = content == null ? new byte[0] : content.getBytes(StandardCharsets.UTF_8);
+        byte[] cb = content == null ? new byte[0] : content;
         byte[] out = new byte[hb.length + cb.length];
         System.arraycopy(hb, 0, out, 0, hb.length);
         System.arraycopy(cb, 0, out, hb.length, cb.length);
         return out;
     }
 
-    public static Message createDataMessage(String content, long seq, String senderId, byte[] mac, byte[] sig) {
+    public static Message createDataMessage(byte[] content, long seq, String senderId, byte[] mac, byte[] sig) {
         return Message.newBuilder()
-                .setMsg(content == null ? "" : content)
+                .setMsg(ByteString.copyFrom(content))
                 .setSeq(seq)
                 .setSenderId(senderId)
                 .setMac(ByteString.copyFrom(mac))
@@ -78,7 +79,7 @@ public final class AuthenticatedPerfectLink {
 
     public static Message createAckMessage(String senderId, long ackSeq, byte[] mac, byte[] sig) {
         return Message.newBuilder()
-                .setMsg("")
+                .setMsg(ByteString.EMPTY)
                 .setSeq(0)
                 .setSenderId(senderId)
                 .setMac(ByteString.copyFrom(mac))
@@ -88,7 +89,7 @@ public final class AuthenticatedPerfectLink {
                 .build();
     }
 
-    public static Message buildAuthenticatedMessage(String content, long seq, String senderId,
+    public static Message buildAuthenticatedMessage(byte[] content, long seq, String senderId,
                                                      PrivateKey sk, byte[] macKey) throws Exception {
         byte[] payload = payloadBytes(senderId, seq, content);
         byte[] mac     = CryptoUtils.hmac(payload, macKey);
@@ -109,7 +110,7 @@ public final class AuthenticatedPerfectLink {
      *
      * @return {@code true} if an authenticated ACK was received before retries ran out
      */
-    public boolean aplSend(String host, int port, String content, String senderId,
+    public boolean aplSend(String host, int port, byte[] content, String senderId,
                             PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
         long seq = SequenceManager.next(senderId);
         Message msg = buildAuthenticatedMessage(content, seq, senderId, sk, macKey);
@@ -124,7 +125,7 @@ public final class AuthenticatedPerfectLink {
             byte[] remoteKey  = Membership.getMacKey(ackSender);
             if (pk == null || remoteKey == null) return false;
 
-            byte[] payload = payloadBytes(ackSender, rmsg.getAckSeq(), "");
+            byte[] payload = payloadBytes(ackSender, rmsg.getAckSeq(), new byte[0]);
             boolean macOk  = Arrays.equals(CryptoUtils.hmac(payload, remoteKey), rmsg.getMac().toByteArray());
             boolean sigOk  = CryptoUtils.verify(payload, rmsg.getSignature().toByteArray(), pk);
             return macOk && sigOk;
@@ -152,14 +153,14 @@ public final class AuthenticatedPerfectLink {
             byte[] macKey    = Membership.getMacKey(senderId);
             if (pk == null || macKey == null) throw new SecurityException("unknown sender");
 
-            byte[] payload  = payloadBytes(senderId, msg.getSeq(), msg.getMsg());
+            byte[] payload  = payloadBytes(senderId, msg.getSeq(), msg.getMsg().toByteArray());
             boolean macOk   = Arrays.equals(CryptoUtils.hmac(payload, macKey), msg.getMac().toByteArray());
             boolean sigOk   = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
             if (!macOk || !sigOk) throw new SecurityException("auth failed");
 
             // Send authenticated ACK back one-shot to the sender's address/port
             long ackSeq       = msg.getSeq();
-            byte[] ackPayload = payloadBytes(myId, ackSeq, "");
+            byte[] ackPayload = payloadBytes(myId, ackSeq, ByteString.EMPTY.toByteArray());
             byte[] ackMac     = CryptoUtils.hmac(ackPayload, myMacKey);
             byte[] ackSig     = CryptoUtils.sign(ackPayload, mySk);
             Message ack       = createAckMessage(myId, ackSeq, ackMac, ackSig);
@@ -175,7 +176,7 @@ public final class AuthenticatedPerfectLink {
     // (HotStuffImpl and NetworkReliabilityTest call these directly)
     // -------------------------------------------------------------------------
 
-    public static boolean sendWithAck(String host, int port, String content, String senderId,
+    public static boolean sendWithAck(String host, int port, byte[] content, String senderId,
                                        PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
         return createDefault().aplSend(host, port, content, senderId, sk, macKey, timeoutMs);
     }

@@ -1,5 +1,7 @@
 package pt.tecnico.depchain.hotstuff;
 
+import java.io.*;
+
 import java.util.Set;
 
 /**
@@ -43,6 +45,21 @@ public class MSG {
 
     public QuorumCertificate getJustification() {
         return justification;
+    }
+
+    public static byte[] serialize(MSG msg) throws IOException {
+        try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
+             ObjectOutputStream oos = new ObjectOutputStream(bos)) {
+            oos.writeObject(msg);
+            return bos.toByteArray();
+        }
+    }
+
+    public static MSG deserialize(byte[] data) throws IOException, ClassNotFoundException {
+        try (ByteArrayInputStream bis = new ByteArrayInputStream(data);
+             ObjectInputStream ois = new ObjectInputStream(bis)) {
+            return (MSG) ois.readObject();
+        }
     }
 
     @Override
