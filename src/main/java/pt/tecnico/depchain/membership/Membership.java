@@ -143,12 +143,14 @@ public final class Membership {
      * @param myPrivKey  This node's private key
      */
     public static void buildDHMacKeys(String myId, PrivateKey myPrivKey) throws Exception {
+        System.out.println("Building DH MAC keys for " + myId);
         Map<String, byte[]> myKeys = DH_MAC_KEYS.computeIfAbsent(myId, k -> new ConcurrentHashMap<>());
         for (Map.Entry<String, PublicKey> entry : PUBLIC_KEYS.entrySet()) {
             String peerId = entry.getKey();
             if (peerId.equals(myId)) continue;
             byte[] secret = CryptoUtils.performECDH(myPrivKey, entry.getValue());
             myKeys.put(peerId, CryptoUtils.deriveSymmetricKey(secret));
+            System.out.println("Derived DH MAC key for " + myId + " and " + peerId);
         }
     }
 
@@ -162,22 +164,5 @@ public final class Membership {
         Map<String, byte[]> myKeys = DH_MAC_KEYS.get(myId);
         if (myKeys == null) return null;
         return myKeys.get(peerId);
-    }
-
-    public static void main(String[] args) throws Exception {
-        //Given all public keys generate corresponding priv keys and print to terminal
-        String csvFile = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-        loadCsvFile(csvFile);
-        System.out.println("Loaded members:");
-        for (String id : getPublicKeyIds()) {
-            System.out.println("- " + id);
-            KeyPair keyPair = getKeyPair(id);
-            if (keyPair != null) {
-                KeyPair kp = CryptoUtils.generateECKeyPair();
-                System.out.println("  Generated new key pair for " + id + ":");
-                System.out.println("  Public Key: " + Base64.getEncoder().encodeToString(CryptoUtils.publicKeyToBytes(kp.getPublic())));
-                System.out.println("  Private Key: " + Base64.getEncoder().encodeToString(kp.getPrivate().getEncoded()));
-            }
-        }
     }
 }

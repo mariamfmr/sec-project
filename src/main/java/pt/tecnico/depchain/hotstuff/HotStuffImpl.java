@@ -389,22 +389,4 @@ public class HotStuffImpl {
     }
 
     public List<Node> getLedger() { return Collections.unmodifiableList(ledger); }
-
-    /**
-     * Usage: mvn exec:java -Dexec.mainClass=pt.tecnico.depchain.hotstuff.HotStuffImpl -Dexec.args="<id>"
-     */
-    public static void main(String[] args) throws Exception {
-        if (args.length < 1) {
-            System.err.println("Usage: HotStuffImpl<id>");
-            return;
-        }
-        String csvFile = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-        Membership.loadCsvFile(csvFile);
-
-        // print loaded members
-        System.out.println("Loaded members:");
-        for (String id : Membership.getPublicKeyIds()) {
-            System.out.println("- " + id);  
-        }
-    }
 }

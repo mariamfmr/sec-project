@@ -122,6 +122,7 @@ public final class AuthenticatedPerfectLink {
         Message msg = buildAuthenticatedMessage(content, seq, senderId, sk, dhMacKey);
 
         try (DatagramSocket sock = new DatagramSocket()) {
+            System.out.println("Sending message to " + host + ":" + port + " with seq " + seq);
             StubbornLink.Received ackReceived = pl.pSend(sock, host, port, msg, seq, timeoutMs);
             if (ackReceived == null) return false;
 
