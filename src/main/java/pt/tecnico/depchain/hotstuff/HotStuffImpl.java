@@ -54,6 +54,21 @@ public class HotStuffImpl {
         this.f = (n - 1) / 3;
     }
 
+    /*
+     * temp
+     */
+    public String getId() {
+        return id;
+    }
+
+    public byte[] getMacKey() {
+        return macKey;
+    }
+
+    public PrivateKey getPrivateKey() {
+        return privKey;
+    }
+
     public boolean isLeader() {
         return id.equals(currentLeaderId());
     }
