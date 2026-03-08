@@ -160,7 +160,16 @@ public final class Membership {
         Map<String, byte[]> myKeys = DH_MAC_KEYS.computeIfAbsent(myId, k -> new ConcurrentHashMap<>());
         for (Map.Entry<String, PublicKey> entry : PUBLIC_KEYS.entrySet()) {
             String peerId = entry.getKey();
-            if (peerId.equals(myId)) continue;
+            PublicKey peerPublicKey = entry.getValue();
+            
+            // Generate DH MAC key for self
+            if (peerId.equals(myId)) {
+                byte[] selfKey = CryptoUtils.deriveSymmetricKey(CryptoUtils.performECDH(myPrivKey, peerPublicKey));
+                myKeys.put(myId, selfKey);
+                System.out.println("Derived DH MAC key for " + myId + " and itself");
+                continue;
+            }
+
             byte[] secret = CryptoUtils.performECDH(myPrivKey, entry.getValue());
             myKeys.put(peerId, CryptoUtils.deriveSymmetricKey(secret));
             System.out.println("Derived DH MAC key for " + myId + " and " + peerId);

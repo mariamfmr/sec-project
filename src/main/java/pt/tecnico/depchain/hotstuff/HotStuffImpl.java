@@ -499,7 +499,7 @@ public class HotStuffImpl {
 
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
-        System.out.println("Broadcasting to all members: " + deserializedMsg);
+        System.out.println("\nBroadcasting to all members: \n" + deserializedMsg);
         for (String m : members) {
             sendTo(m, msg, timeoutMs);
         }
