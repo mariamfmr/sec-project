@@ -71,11 +71,21 @@ public class QuorumCertificate implements Serializable {
     public String toString() {
         return "QuorumCertificate{" +
                 "type='" + type + '\'' +
-                ", nodeId='" + getNodeId() + '\'' +
+                ", nodeId='" + (node != null ? node.getId() : "null") + '\'' +
                 ", viewNumber=" + viewNumber +
-                ", signatures=" + signatures.stream()
-                    .map(sig -> new String(sig, StandardCharsets.UTF_8))
-                    .collect(Collectors.joining(", ")) +
+                ", signatures=" + (signatures != null ? signaturesToString() : "null") +
                 '}';
+    }
+
+    private String signaturesToString() {
+        StringBuilder sb = new StringBuilder();
+        for (byte[] sig : signatures) {
+            sb.append("[");
+            for (byte b : sig) {
+                sb.append(String.format("%02x", b));
+            }
+            sb.append("], ");
+        }
+        return sb.toString();
     }
 }

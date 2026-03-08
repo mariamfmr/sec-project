@@ -1,5 +1,7 @@
 package pt.tecnico.depchain.hotstuff;
 
+import pt.tecnico.depchain.crypto.CryptoUtils;
+
 import java.io.*;
 
 /**
@@ -74,7 +76,7 @@ public class MSG implements Serializable {
                 ", nodeId='" + (node != null ? node.getId() : "null") + '\'' +
                 ", viewNumber=" + viewNumber +
                 ", justification=" + justification +
-                ", partialSignature=" + (partialSignature != null ? partialSignature : "null") +
+                ", partialSignature=" + (partialSignature != null ? CryptoUtils.bytesToHex(partialSignature) : "null") +
                 '}';
     }
 }

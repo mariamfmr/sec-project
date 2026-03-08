@@ -7,16 +7,16 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 
-public class HotStuffNodeLauncher {
+public class HotStuffReplicaLauncher {
     private static HotStuffImpl hotStuffInstance;
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
-            System.err.println("Usage: java HotStuffNodeLauncher <nodeId> <listenPort>");
+            System.err.println("Usage: java HotStuffReplicaLauncher <replicaId> <listenPort>");
             return;
         }
 
-        String nodeId = args[0];
+        String replicaId = args[0];
         int port = Integer.parseInt(args[1]);
 
         // Load membership information
@@ -29,38 +29,38 @@ public class HotStuffNodeLauncher {
         Membership.loadKeyStore(keyStorePath, keyStorePassword);
 
         // Retrieve private key and public key from the KeyStore
-        PrivateKey privateKey = Membership.getPrivateKey(nodeId);
-        PublicKey publicKey = Membership.getPublicKey(nodeId);
+        PrivateKey privateKey = Membership.getPrivateKey(replicaId);
+        PublicKey publicKey = Membership.getPublicKey(replicaId);
 
         if (privateKey == null || publicKey == null) {
-            throw new IllegalStateException("Private or public key not found for node " + nodeId);
+            throw new IllegalStateException("Private or public key not found for replica " + replicaId);
         }
 
         KeyPair keyPair = new KeyPair(publicKey, privateKey);
 
         // Build Diffie-Hellman MAC keys for all peers
-        Membership.buildDHMacKeys(nodeId, privateKey);
+        Membership.buildDHMacKeys(replicaId, privateKey);
 
-        // Create HotStuffImpl instance for this node
-        hotStuffInstance = new HotStuffImpl(nodeId, keyPair);
+        // Create HotStuffImpl instance for this replica
+        hotStuffInstance = new HotStuffImpl(replicaId, keyPair);
 
-        // Start the MainLoop for this node
+        // Start the MainLoop for this replica
         MainLoop mainLoop = new MainLoop(hotStuffInstance, port);
         Thread thread = new Thread(mainLoop);
         thread.start();
 
         // Add a shutdown hook to stop the MainLoop gracefully
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println("Shutting down node " + nodeId + "...");
+            System.out.println("Shutting down replica " + replicaId + "...");
             mainLoop.stop();
         }));
 
-        System.out.println("Node " + nodeId + " started on port " + port);
+        System.out.println("Replica " + replicaId + " started on port " + port);
 
-        if ("node1".equals(nodeId) && hotStuffInstance.isLeader(hotStuffInstance.getCurRound().get())) {
+        if ("replica1".equals(replicaId) && hotStuffInstance.isLeader(hotStuffInstance.getCurRound().get())) {
             new Thread(() -> {
                 try {
-                    Thread.sleep(5_000); // wait 10 seconds for manual startup of other nodes
+                    Thread.sleep(5_000); // wait 10 seconds for manual startup of other replicas
                     System.out.println("[BOOTSTRAP] Leader starting initial proposal");
                     hotStuffInstance.preparePhase("Bootstrap command", 5000);
                 } catch (Exception e) {

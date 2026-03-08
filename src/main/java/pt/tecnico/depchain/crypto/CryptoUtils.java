@@ -81,15 +81,15 @@ public final class CryptoUtils {
         return digest.digest(data);
     }
 
-    public static byte[] createSignature(byte[] blockData, String nodeId, PrivateKey privateKey) 
-            throws Exception {
-        byte[] blockHash = hash(blockData);
-        byte[] signature = sign(blockHash, privateKey);
-        return signature;
-    }
-
     public static int calculateQuorumSize(int n, int f) {
         return 2 * f + 1;
     }
 
+    public static String bytesToHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
 }

@@ -20,7 +20,7 @@ import java.io.FileReader;
 import java.io.FileInputStream;
 import java.util.Base64;
 
-// TODO: Generate the public keys and MAC keys for all nodes at startup and distribute them
+// TODO: Generate the public keys and MAC keys for all replicas at startup and distribute them
 
 public final class Membership {
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
@@ -96,8 +96,8 @@ public final class Membership {
         }
     }
 
-    public static PrivateKey getPrivateKey(String nodeId) {
-        return PRIVATE_KEYS.get(nodeId);
+    public static PrivateKey getPrivateKey(String replicaId) {
+        return PRIVATE_KEYS.get(replicaId);
     }
 
     public static boolean isReplay(String senderId, long seq) {
@@ -152,8 +152,8 @@ public final class Membership {
      * The cache is keyed by (myId, peerId); ECDH symmetry means
      * getDHMacKey(A, B) == getDHMacKey(B, A) when both sides call this method.
      *
-     * @param myId       This node's own membership ID
-     * @param myPrivKey  This node's private key
+     * @param myId       This replica's own membership ID
+     * @param myPrivKey  This replica's private key
      */
     public static void buildDHMacKeys(String myId, PrivateKey myPrivKey) throws Exception {
         System.out.println("Building DH MAC keys for " + myId);

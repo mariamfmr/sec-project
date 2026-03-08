@@ -111,7 +111,7 @@ public class HotStuffImpl {
             highQC = new QuorumCertificate(null);
         }
 
-        startTimeout();
+        // startTimeout(20000); // 20-second timeout
 
         // Line 5: createLeaf(highQC.node, client's command)
         Node curProposal = new Node(highQC.getNode(), command);
@@ -339,13 +339,13 @@ public class HotStuffImpl {
         
         // Line 34: execute new commands through m.justify.node
         ledger.add(msg.getJustification().getNode());
-        System.out.println("[REPLICA] Committed proposal to ledger. Ledger size: " + ledger.size());
+        System.out.println("[REPLICA] Committed (command):" + msg.getJustification().getNode().getCommand() + " proposal to ledger. Ledger size: " + ledger.size());
     }
 
-    private void startTimeout() {
+    private void startTimeout(long time) {
         new Thread(() -> {
             try {
-                Thread.sleep(10000); // 10-second timeout
+                Thread.sleep(time); 
                 System.out.println("[REPLICA] Timeout occurred for view " + curRound.get());
                 nextView(); // Line 35: nextView interrupt
             } catch (Exception e) {
@@ -512,7 +512,7 @@ public class HotStuffImpl {
 
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
-        System.out.println("\nBroadcasting to all members: \n" + deserializedMsg);
+        System.out.println("\n[LEADER]Broadcasting to all members: \n" + deserializedMsg);
         for (String m : members) {
             sendTo(m, msg, timeoutMs);
         }
@@ -524,7 +524,7 @@ public class HotStuffImpl {
         if (host == null || port == null) return;
 
         MSG deserializedMsg = MSG.deserialize(data);
-        System.out.println("Sending to " + destId + ": " + deserializedMsg);
+        System.out.println("\n(sendTo)Sending to " + destId + ": " + deserializedMsg);
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 

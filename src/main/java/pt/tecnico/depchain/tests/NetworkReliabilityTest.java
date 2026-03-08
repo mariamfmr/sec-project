@@ -89,8 +89,8 @@ public class NetworkReliabilityTest {
 
     public static void main(String[] args) throws Exception {
         // ids and ports
-        String senderId = "node1";
-        String recvId = "node2";
+        String senderId = "replica1";
+        String recvId = "replica2";
         int senderPort = 8999;
         int recvPort = 9000;
 
