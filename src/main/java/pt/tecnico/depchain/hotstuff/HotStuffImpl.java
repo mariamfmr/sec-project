@@ -89,39 +89,47 @@ public class HotStuffImpl {
 
     /**
      * Line 2-6: Leader's prepare phase
+     * For view 0 (bootstrap): skip new-view collection, propose immediately
+     * For view > 0: wait for new-view quorum before proposing
      */
-    public void preparePhase(Set<QuorumCertificate> prepareQCs, String command, int timeoutMs) throws Exception {
+    public void preparePhase(String command, int timeoutMs) throws Exception {
         if (!isLeader()) return;
 
-        System.out.println("[LEADER] Proposing command: " + command);
+        int view = curRound.get();
+        System.out.println("[LEADER] Starting prepare phase for view " + view + " with command: " + command);
 
-        if (prepareQCs == null) {
-            prepareQCs = new HashSet<>();
-        }
-
-        // Line 3-4: Wait for (n-f) new-view messages and select highQC
-        if (curRound.get() > 0) {
-            System.out.println("[LEADER] Waiting for new-view messages...");
-            List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, curRound.get() - 1);
-
+        // Line 3-4: Wait for (n-f) new-view messages (skip for view 0)
+        if (view > 0) {
+            System.out.println("[LEADER] Waiting for new-view quorum for view " + view + "...");
+            List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, view - 1);
+            
             highQC = newViewMessages.stream()
                     .map(MSG::getJustification)
+                    .filter(Objects::nonNull)
                     .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
                     .orElse(null);
+            
+            System.out.println("[LEADER] Collected new-view quorum. Selected highQC with viewNumber: " + 
+                          (highQC != null ? highQC.getViewNumber() : "null"));
         } else {
+            // Bootstrap: no previous view, use genesis
+            System.out.println("[LEADER] Bootstrap for view 0, using genesis QC");
             highQC = new QuorumCertificate(null);
         }
 
+        // Start timeout for this view
         startTimeout();
 
         // Line 5: createLeaf(highQC.node, client's command)
         Node curProposal = new Node(highQC.getNode(), command);
-        System.out.println("[LEADER] Created proposal node with id " + curProposal.getId() + " and parent " + (highQC.getNode() != null ? highQC.getNode().getId() : "null"));
+        System.out.println("[LEADER] Created proposal node with id " + curProposal.getId() + 
+                      " and parent " + (highQC.getNode() != null ? highQC.getNode().getId() : "GENESIS"));
 
         // Line 6: broadcast Msg(prepare, curProposal, highQC)
-        MSG msg = new MSG(PHASE_PREPARE, curProposal, highQC, curRound.get(), id);
+        MSG msg = new MSG(PHASE_PREPARE, curProposal, highQC, view, id);
         broadcast(MSG.serialize(msg), timeoutMs);
     }
+
 
     /**
      * Line 7-10: Replica handles PREPARE message
@@ -310,44 +318,43 @@ public class HotStuffImpl {
      * Line 35-36: nextView interrupt handler
      */
     private void nextView() throws Exception {
+        int oldView = curRound.get();
         curRound.incrementAndGet();
-        System.out.println("[REPLICA] Transitioning to view " + curRound.get());
-        sendNewViewMessage(); // Line 36
-    }
-
-    private void handleNewViewMessages() throws Exception {
-        List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, curRound.get() - 1);
-
-        highQC = newViewMessages.stream()
-                .map(MSG::getJustification)
-                .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
-                .orElse(null);
-
-        System.out.println("[LEADER] Received quorum of new-view messages for view " + curRound.get());
-        System.out.println("[LEADER] Selected highQC with viewNumber " + (highQC != null ? highQC.getViewNumber() : "null"));
-
-        preparePhase(null, "Command for view " + curRound.get(), 5000);
+        int newView = curRound.get();
+        
+        System.out.println("[REPLICA] Timeout in view " + oldView + ", transitioning to view " + newView);
+        
+        // Send NEW_VIEW message to leader of next view
+        sendNewViewMessage();
     }
 
     /**
      * Line 36: send Msg(new-view, ⊥, prepareQC) to leader(curView + 1)
      */
     private void sendNewViewMessage() throws Exception {
+        int targetView = curRound.get();
         QuorumCertificate justify = prepareQC != null ? prepareQC : new QuorumCertificate(null);
-        MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, justify, curRound.get() - 1, id);
-        sendTo(currentLeaderId(curRound.get()), MSG.serialize(newViewMsg), 500);
+        
+        MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, justify, targetView - 1, id);
+        String leaderOfNextView = currentLeaderId(targetView);
+        
+        System.out.println("[REPLICA] Sending NEW_VIEW(view=" + (targetView - 1) + ") to leader " + leaderOfNextView);
+        sendTo(leaderOfNextView, MSG.serialize(newViewMsg), 500);
     }
 
     public void onReceive(byte[] data) throws Exception {
         MSG msg = MSG.deserialize(data);
         String typ = msg.getType();
 
-        System.out.println("Received message with type " + typ + " from " + msg.getFrom());
+        System.out.println("Received message with type " + typ + " from " + msg.getFrom() + " for view " + msg.getViewNumber());
         
         switch (typ) {
             case PHASE_PREPARE:
                 if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
                     handlePrepare(msg);
+                } else {
+                    System.out.println("[REPLICA] Ignoring PREPARE for view " + msg.getViewNumber() + 
+                                 " (current view: " + curRound.get() + ")");
                 }
                 break;
             case PHASE_PREPARE_VOTE:
@@ -356,7 +363,9 @@ public class HotStuffImpl {
                 }
                 break;
             case PHASE_PRECOMMIT:
-                handlePreCommit(msg);
+                if (matchingMsg(msg, PHASE_PRECOMMIT, curRound.get())) {
+                    handlePreCommit(msg);
+                }
                 break;
             case PHASE_PRECOMMIT_VOTE:
                 if (matchingMsg(msg, PHASE_PRECOMMIT_VOTE, curRound.get())) {
@@ -364,7 +373,9 @@ public class HotStuffImpl {
                 }
                 break;
             case PHASE_COMMIT:
-                handleCommit(msg);
+                if (matchingMsg(msg, PHASE_COMMIT, curRound.get())) {
+                    handleCommit(msg);
+                }
                 break;
             case PHASE_COMMIT_VOTE:
                 if (matchingMsg(msg, PHASE_COMMIT_VOTE, curRound.get())) {
@@ -377,14 +388,28 @@ public class HotStuffImpl {
                 }
                 break;
             case PHASE_NEW_VIEW:
-                if (isLeader() && curRound.get() == msg.getViewNumber() + 1) {
-                    handleNewViewMessages();
+                // Leader: collect new-view messages, then start prepare phase
+                if (isLeader(msg.getViewNumber() + 1)) {
+                    storeMessage(msg);
+                    if (msg.getViewNumber() + 1 == curRound.get()) {
+                        try {
+                            preparePhase("Command for view " + curRound.get(), 5000);
+                        } catch (InterruptedException e) {
+                            System.out.println("[LEADER] Interrupted during prepare phase: " + e.getMessage());
+                        }
+                    } else {
+                        System.out.println("[LEADER] Queued NEW_VIEW for view " + (msg.getViewNumber() + 1));
+                    }
                 }
                 break;
             default:
                 System.out.println("Unknown message type: " + typ);
                 break;
         }
+    }
+
+    private void storeMessage(MSG msg) {
+        messages.put(msg.getFrom() + "_" + msg.getType() + "_" + msg.getViewNumber(), msg);
     }
 
     /**
