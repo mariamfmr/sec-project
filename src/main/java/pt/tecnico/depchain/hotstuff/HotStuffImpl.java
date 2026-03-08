@@ -12,23 +12,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.nio.charset.StandardCharsets;
 
-// TODO do a wait until received quorum of votes instead of just counting them in collectVote, to avoid busy waiting
-// Tirar timeoutms
-
-/*
-  - leader rotation round-robin
-  - propose -> replicas send VOTE to leader
-  - leader collects quorum (2f+1) -> broadcasts DECIDE
-  - each node appends decided Proposal to ledger
-*/
 public class HotStuffImpl {
 
-    private final List<Node> ledger = Collections.synchronizedList(new ArrayList<>()); // Stores all committed proposals in order
+    private final List<Node> ledger = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, Set<MSG>> votes = new ConcurrentHashMap<>();
     private final Map<String, MSG> messages = new ConcurrentHashMap<>();
-    private final Map<String, Node> blocksById = new ConcurrentHashMap<>(); // helper to fetch a block by id 
+    private final Map<String, Node> blocksById = new ConcurrentHashMap<>();
     private final AtomicInteger curRound = new AtomicInteger(0);
-    private final AtomicLong lockRound = new AtomicLong(0L); // lock round per replica
+    private final AtomicLong lockRound = new AtomicLong(0L);
     private final String id;
     private final PrivateKey privKey;
     private final KeyPair keyPair;
@@ -37,43 +28,6 @@ public class HotStuffImpl {
     private final Map<String, Integer> ports;
     private final int n;
     private final int f;
-
-    public HotStuffImpl(String id, KeyPair keyPair) {
-        this.id = id;
-        this.privKey = keyPair.getPrivate();
-        this.keyPair = keyPair;
-
-        // load members from Membership
-        this.members = new ArrayList<>(Membership.getMembersPorts().keySet());
-        Collections.sort(this.members); // deterministic order
-        this.ports = Membership.getMembersPorts();
-        this.hosts = Membership.getMembersHosts();
-        this.n = members.size();
-        this.f = (n - 1) / 3;
-    }
-
-    /*
-     * temp
-     */
-    public String getId() {
-        return id;
-    }
-
-    public PrivateKey getPrivateKey() {
-        return privKey;
-    }
-
-    public boolean isLeader() {
-        return id.equals(currentLeaderId());
-    }
-
-    public int currentLeaderIndex() {
-        return curRound.get() % n;
-    }
-
-    public String currentLeaderId() {
-        return members.get(currentLeaderIndex());
-    }
 
     // Add phase constants
     private static final String PHASE_PREPARE = "PREPARE";
@@ -90,192 +44,254 @@ public class HotStuffImpl {
     private QuorumCertificate precommitQC;
     private QuorumCertificate commitQC;
     private QuorumCertificate highQC;
-
-    // Store locked QC
     private QuorumCertificate lockedQC = null;
 
+    public HotStuffImpl(String id, KeyPair keyPair) {
+        this.id = id;
+        this.privKey = keyPair.getPrivate();
+        this.keyPair = keyPair;
+
+        this.members = new ArrayList<>(Membership.getMembersPorts().keySet());
+        Collections.sort(this.members);
+        this.ports = Membership.getMembersPorts();
+        this.hosts = Membership.getMembersHosts();
+        this.n = members.size();
+        this.f = (n - 1) / 3;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public PrivateKey getPrivateKey() {
+        return privKey;
+    }
+
+    public boolean isLeader() {
+        return id.equals(currentLeaderId());
+    }
+
+    public boolean isLeader(int view) {
+        return id.equals(currentLeaderId(view));
+    }
+
+    public int currentLeaderIndex() {
+        return curRound.get() % n;
+    }
+
+    public String currentLeaderId() {
+        return members.get(currentLeaderIndex());
+    }
+
+    public String currentLeaderId(int view) {
+        return members.get(view % n);
+    }
+
     /**
-     * Propose a new command (only leader)
-     * 1. Select highQC (highest prepareQC known)
-     * 2. CREATELEAF (Set parent to highQC.node if exists, else root)
-     * 3. Create MSG(PREPARE, curProposal, highQC)
-     * 4. Broadcast message to replicas
+     * Line 2-6: Leader's prepare phase
      */
     public void preparePhase(Set<QuorumCertificate> prepareQCs, String command, int timeoutMs) throws Exception {
-        if (!isLeader()) return; 
+        if (!isLeader()) return;
 
         System.out.println("[LEADER] Proposing command: " + command);
 
         if (prepareQCs == null) {
-            prepareQCs = new HashSet<>(); // Initialize as an empty set
+            prepareQCs = new HashSet<>();
         }
 
-        // For view 0, skip waiting for new-view messages
+        // Line 3-4: Wait for (n-f) new-view messages and select highQC
         if (curRound.get() > 0) {
             System.out.println("[LEADER] Waiting for new-view messages...");
             List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, curRound.get() - 1);
 
-            // Select the highest QC from the new-view messages
             highQC = newViewMessages.stream()
                     .map(MSG::getJustification)
                     .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
                     .orElse(null);
         } else {
-            highQC = new QuorumCertificate(null); // Initialize with an empty QC for view 0
+            highQC = new QuorumCertificate(null);
         }
 
-        startTimeout(); // Start timeout for the view
+        startTimeout();
 
-        // CREATELEAF (Set parent to highQC.node if exists, else root)
+        // Line 5: createLeaf(highQC.node, client's command)
         Node curProposal = new Node(highQC.getNode(), command);
         System.out.println("[LEADER] Created proposal node with id " + curProposal.getId() + " and parent " + (highQC.getNode() != null ? highQC.getNode().getId() : "null"));
 
-        // Create MSG(PREPARE, curProposal, highQC)
-        MSG msg = new MSG(PHASE_PREPARE, curProposal, highQC, curRound.get());
-
-        // Broadcast message to replicas
+        // Line 6: broadcast Msg(prepare, curProposal, highQC)
+        MSG msg = new MSG(PHASE_PREPARE, curProposal, highQC, curRound.get(), id);
         broadcast(MSG.serialize(msg), timeoutMs);
     }
 
     /**
-     * Handle PREPARE message at replica:
-     * 1. Check if proposal is safe (extends from lockedQC or has higher view than lockedQC)
-     * 2. If safe, send PREPARE_VOTE to leader
+     * Line 7-10: Replica handles PREPARE message
      */
     private void handlePrepare(MSG msg) throws Exception {
         if (msg == null) return;
 
-        System.out.println("[REPLICA] Received PREPARE for node " + msg.getNode().getId());
+        // Line 8: verify message from leader(curView)
+        if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
+            System.err.println("[REPLICA] Ignoring PREPARE from non-leader: " + msg.getFrom());
+            return;
+        }
 
-        // If proposal is safe and extends from lockedQC, send PREPARE_VOTE to leader
-        if (safeNode(msg.getNode(), msg.getJustification()) && msg.getNode().getParent().equals(msg.getJustification().getNode())) {
+        System.out.println("[REPLICA] Received PREPARE from leader " + msg.getFrom() + " for node " + msg.getNode().getId());
+
+        // Line 9: if m.node extends from m.justify.node ∧ safeNode(m.node, m.justify)
+        if (msg.getNode().getParent().equals(msg.getJustification().getNode()) && 
+            safeNode(msg.getNode(), msg.getJustification())) {
             
-            // Create MSG(PREPARE, m.node, null)
-            MSG voteMsg = new MSG(PHASE_PREPARE_VOTE, msg.getNode(), null, msg.getViewNumber());
-
-            // VOTEMSG(PREPARE, m.node, null    )
-            voteMsg.setPartialSignature(null); // TODO
+            // Line 10: send voteMsg(prepare, m.node, ⊥) to leader(curView)
+            MSG voteMsg = new MSG(PHASE_PREPARE_VOTE, msg.getNode(), null, msg.getViewNumber(), id);
+            voteMsg.setPartialSignature(null); // TODO: add signature
             sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500);
         }
     }
 
     /**
-     * Handle PREPARE_VOTE at leader:
-     * 1. Collect vote and signatures
-     * 2. If quorum (2f+1) reached, create prepareQC and broadcast PRE-COMMIT with prepareQC as justification
+     * Line 11-14: Leader handles PREPARE votes and broadcasts PRE-COMMIT
      */
     private void preCommitPhase(MSG voteMSG) throws Exception {
         if (!isLeader()) return;
 
-        System.out.println("[LEADER] Received PREPARE_VOTE for node " + voteMSG.getNode().getId());
+        System.out.println("[LEADER] Received PREPARE_VOTE from " + voteMSG.getFrom() + " for node " + voteMSG.getNode().getId());
         String nodeId = voteMSG.getNode().getId();
-        // Add vote to collection and check if we have quorum
+        
+        // Line 12: wait for (n-f) votes
         collectVote(nodeId, voteMSG, 500);
-        if (votes.get(nodeId).size() >= n - f) { 
+        if (votes.get(nodeId).size() >= n - f) {
             
-            // Create QC with collected votes
-            QuorumCertificate qc = new QuorumCertificate(votes.get(nodeId)); //TODO
+            // Line 13: prepareQC ← QC(V)
+            QuorumCertificate qc = new QuorumCertificate(votes.get(nodeId));
             prepareQC = qc;
 
-            // Create MSG(PRE-COMMIT, null, prepareQC)
-            MSG msg = new MSG(PHASE_PRECOMMIT, null, prepareQC, curRound.get());
+            // Line 14: broadcast Msg(pre-commit, ⊥, prepareQC)
+            MSG msg = new MSG(PHASE_PRECOMMIT, null, prepareQC, curRound.get(), id);
             broadcast(MSG.serialize(msg), 500);
         }
     }
 
     /**
-     * Handle PRE-COMMIT at replica:
-    */
+     * Line 15-18: Replica handles PRE-COMMIT message
+     */
     private void handlePreCommit(MSG msg) throws Exception {
         if (msg == null) return;
 
-        System.out.println("[REPLICA] Received PRE-COMMIT for node " + (msg.getNode() != null ? msg.getNode().getId() : "null"));
+        // Line 16: verify message from leader(curView) and matchingQC
+        if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
+            System.err.println("[REPLICA] Ignoring PRE-COMMIT from non-leader: " + msg.getFrom());
+            return;
+        }
 
-        // If proposal is safe, send PRE-COMMIT_VOTE to leader
-        prepareQC = msg.getJustification(); //TODO
+        if (!matchingQC(msg.getJustification(), PHASE_PREPARE, curRound.get())) {
+            System.err.println("[REPLICA] PRE-COMMIT QC does not match PREPARE phase");
+            return;
+        }
 
-        // Create VOTEMSG(PRE-COMMIT_VOTE, m.node, null)
-        MSG voteMsg = new MSG(PHASE_PRECOMMIT_VOTE, msg.getNode(), null, msg.getViewNumber());  
+        System.out.println("[REPLICA] Received PRE-COMMIT from leader " + msg.getFrom());
 
-        // TODO: Add partial signature to voteMsg
+        // Line 17: prepareQC ← m.justify
+        prepareQC = msg.getJustification();
+
+        // Line 18: send voteMsg(pre-commit, m.justify.node, ⊥) to leader(curView)
+        MSG voteMsg = new MSG(PHASE_PRECOMMIT_VOTE, msg.getJustification().getNode(), null, msg.getViewNumber(), id);
         voteMsg.setPartialSignature(null);
-
-        // Send vote to leader
         sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500);
     }
 
     /**
-     * Handle PRE-COMMIT_VOTE at leader:
-     * 1. Collect vote and signatures
-     * 2. If quorum (2f+1) reached, create precommitQC and broadcast COMMIT with precommitQC as justification
+     * Line 19-22: Leader handles PRE-COMMIT votes and broadcasts COMMIT
      */
     private void commitPhase(MSG voteMSG) throws Exception {
         if (!isLeader()) return;
 
-        System.out.println("[LEADER] Received PRECOMMIT_VOTE for proposal " + voteMSG.getNode().getId());
+        System.out.println("[LEADER] Received PRECOMMIT_VOTE from " + voteMSG.getFrom() + " for proposal " + voteMSG.getNode().getId());
         String nodeId = voteMSG.getNode().getId();
-        // Add vote to collection and check if we have quorum
+        
+        // Line 20: wait for (n-f) votes
         collectVote(nodeId, voteMSG, 500);
         if (votes.get(nodeId).size() >= n - f) {
             
-            // Create QC with collected votes
-            QuorumCertificate qc = new QuorumCertificate(votes.get(nodeId)); // TODO
-            precommitQC = qc; // TODO
+            // Line 21: precommitQC ← QC(V)
+            QuorumCertificate qc = new QuorumCertificate(votes.get(nodeId));
+            precommitQC = qc;
 
-            // Create MSG(COMMIT, null, precommitQC)
-            MSG msg = new MSG(PHASE_COMMIT, null, precommitQC, curRound.get());
+            // Line 22: broadcast Msg(commit, ⊥, precommitQC)
+            MSG msg = new MSG(PHASE_COMMIT, null, precommitQC, curRound.get(), id);
             broadcast(MSG.serialize(msg), 500);
         }
     }
 
     /**
-     * Handle COMMIT at replica:
-     * 1. Update lockedQC to precommitQC
-     * 2. Send COMMIT_VOTE to leader
+     * Line 23-26: Replica handles COMMIT message
      */
     private void handleCommit(MSG msg) throws Exception {
         if (msg == null) return;
 
-        System.out.println("[REPLICA] Received COMMIT for proposal " + msg.getNode().getId());
+        // Line 24: verify message from leader(curView) and matchingQC
+        if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
+            System.err.println("[REPLICA] Ignoring COMMIT from non-leader: " + msg.getFrom());
+            return;
+        }
 
-        // TODO: Verify precommitQC and that it justifies the proposal
-        lockedQC = msg.getJustification(); 
+        if (!matchingQC(msg.getJustification(), PHASE_PRECOMMIT, curRound.get())) {
+            System.err.println("[REPLICA] COMMIT QC does not match PRE-COMMIT phase");
+            return;
+        }
 
-        // Create VOTEMSG(COMMIT_VOTE, node, null)
-        MSG voteMsg = new MSG(PHASE_COMMIT_VOTE, msg.getNode(), null, msg.getViewNumber());
-        sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500); //TODO
+        System.out.println("[REPLICA] Received COMMIT from leader " + msg.getFrom());
+
+        // Line 25: lockedQC ← m.justify
+        lockedQC = msg.getJustification();
+
+        // Line 26: send voteMsg(commit, m.justify.node, ⊥) to leader(curView)
+        MSG voteMsg = new MSG(PHASE_COMMIT_VOTE, msg.getJustification().getNode(), null, msg.getViewNumber(), id);
+        sendTo(currentLeaderId(), MSG.serialize(voteMsg), 500);
     }
 
     /**
-     * Handle COMMIT_VOTE at leader:
-     * 1. Collect vote and signatures
-     * 2. If quorum (2f+1) reached, create commitQC and broadcast DECIDE with commitQC as justification
+     * Line 27-30: Leader handles COMMIT votes and broadcasts DECIDE
      */
     private void decidePhase(MSG voteMSG) throws Exception {
         if (!isLeader()) return;
-        String nodeId = voteMSG.getNode().getId();  
-        System.out.println("[LEADER] Received COMMIT_VOTE for proposal " + nodeId);
         
-        // Add vote to collection and check if we have quorum
+        String nodeId = voteMSG.getNode().getId();
+        System.out.println("[LEADER] Received COMMIT_VOTE from " + voteMSG.getFrom() + " for proposal " + nodeId);
+        
+        // Line 28: wait for (n-f) votes
         collectVote(nodeId, voteMSG, 500);
         if (votes.get(nodeId).size() >= n - f) {
 
-            QuorumCertificate qc = new QuorumCertificate(votes.get(nodeId)); //TODO
+            // Line 29: commitQC ← QC(V)
+            QuorumCertificate qc = new QuorumCertificate(votes.get(nodeId));
             commitQC = qc;
 
-            MSG msg = new MSG(PHASE_DECIDE, null, commitQC, curRound.get());
+            // Line 30: broadcast Msg(decide, ⊥, commitQC)
+            MSG msg = new MSG(PHASE_DECIDE, null, commitQC, curRound.get(), id);
             broadcast(MSG.serialize(msg), 500);
         }
     }
     
+    /**
+     * Line 31-34: Replica handles DECIDE message
+     */
     private void handleDecide(MSG msg) throws Exception {
+        // Line 32-33: verify message from leader(curView) and matchingQC
+        if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
+            System.err.println("[REPLICA] Ignoring DECIDE from non-leader: " + msg.getFrom());
+            return;
+        }
 
-        System.out.println("Received DECIDE for proposal " + msg.getNode().getId());
+        if (!matchingQC(msg.getJustification(), PHASE_COMMIT, curRound.get())) {
+            System.err.println("[REPLICA] DECIDE QC does not match COMMIT phase");
+            return;
+        }
+
+        System.out.println("[REPLICA] Received DECIDE from leader " + msg.getFrom() + " for proposal " + msg.getJustification().getNode().getId());
         
-        // TODO verify commitQC and that it justifies the proposal
-
-        // Execute the command and append to ledger
-        ledger.add(msg.getNode());
+        // Line 34: execute new commands through m.justify.node
+        ledger.add(msg.getJustification().getNode());
+        System.out.println("[REPLICA] Committed proposal to ledger. Ledger size: " + ledger.size());
     }
 
     private void startTimeout() {
@@ -283,23 +299,25 @@ public class HotStuffImpl {
             try {
                 Thread.sleep(10000); // 10-second timeout
                 System.out.println("[REPLICA] Timeout occurred for view " + curRound.get());
-                nextView(); // Transition to the next view
+                nextView(); // Line 35: nextView interrupt
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }).start();
     }
 
+    /**
+     * Line 35-36: nextView interrupt handler
+     */
     private void nextView() throws Exception {
-        curRound.incrementAndGet(); // Move to the next view
+        curRound.incrementAndGet();
         System.out.println("[REPLICA] Transitioning to view " + curRound.get());
-        sendNewViewMessage(); // Send new-view message to the new leader
+        sendNewViewMessage(); // Line 36
     }
 
     private void handleNewViewMessages() throws Exception {
-        List<MSG> newViewMessages = waitForQuorum("new-view", curRound.get() - 1);
+        List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, curRound.get() - 1);
 
-        // Select the highest QC from the new-view messages
         highQC = newViewMessages.stream()
                 .map(MSG::getJustification)
                 .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
@@ -308,23 +326,24 @@ public class HotStuffImpl {
         System.out.println("[LEADER] Received quorum of new-view messages for view " + curRound.get());
         System.out.println("[LEADER] Selected highQC with viewNumber " + (highQC != null ? highQC.getViewNumber() : "null"));
 
-        // Start the prepare phase
         preparePhase(null, "Command for view " + curRound.get(), 5000);
     }
 
+    /**
+     * Line 36: send Msg(new-view, ⊥, prepareQC) to leader(curView + 1)
+     */
     private void sendNewViewMessage() throws Exception {
-        QuorumCertificate justify = lockedQC != null ? lockedQC : new QuorumCertificate(null);
-        MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, justify, curRound.get());
-        sendTo(currentLeaderId(), MSG.serialize(newViewMsg), 500);
+        QuorumCertificate justify = prepareQC != null ? prepareQC : new QuorumCertificate(null);
+        MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, justify, curRound.get() - 1, id);
+        sendTo(currentLeaderId(curRound.get()), MSG.serialize(newViewMsg), 500);
     }
 
-    // receive handlers - this should be run in a background thread by caller
     public void onReceive(byte[] data) throws Exception {
-
         MSG msg = MSG.deserialize(data);
         String typ = msg.getType();
 
-        System.out.println("Received message with type " + typ);
+        System.out.println("Received message with type " + typ + " from " + msg.getFrom());
+        
         switch (typ) {
             case PHASE_PREPARE:
                 if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
@@ -337,7 +356,6 @@ public class HotStuffImpl {
                 }
                 break;
             case PHASE_PRECOMMIT:
-
                 handlePreCommit(msg);
                 break;
             case PHASE_PRECOMMIT_VOTE:
@@ -366,20 +384,14 @@ public class HotStuffImpl {
             default:
                 System.out.println("Unknown message type: " + typ);
                 break;
-                }
+        }
     }
-
 
     /**
      * Check if a proposal is safe to vote for, based on the lockedQC.
-     * A proposal is safe if it extends from the lockedQC's node or has a higher view than the lockedQC.
      */
     private boolean safeNode(Node node, QuorumCertificate qc) {
-
-        // If no lockedQC, any proposal is safe (root)
         if (lockedQC == null) return true;
-
-        // Check if node extends from lockedQC.node or has higher view than lockedQC
         return node.getParent() != null && node.getParent().equals(qc.getNode()) || qc.getViewNumber() > getLockedQCViewNumber();
     }
 
@@ -388,8 +400,7 @@ public class HotStuffImpl {
     }
 
     /**
-     * Get the highest prepareQC from the set of prepareQCs known to this replica.
-     * This is used when a new view starts and the leader needs to propose a new block.
+     * Check if QC matches the expected phase and view number
      */
     private QuorumCertificate getHighestPrepareQC(Set<QuorumCertificate> prepareQCs) {
         if (prepareQCs == null || prepareQCs.isEmpty()) return new QuorumCertificate(null);
@@ -409,22 +420,14 @@ public class HotStuffImpl {
         return lockedQC != null ? lockedQC.getViewNumber() : 0;
     }
 
-    private String generateId() {
-        long seq = System.currentTimeMillis();
-        return id + "-" + seq;
-    }
+    private boolean matchingQC(QuorumCertificate qc, String type, int viewNumber) {
+        if (qc == null || qc.getNode() == null) return false;
 
-    /**
-     * Collect signatures from votes for a given proposal.
-     * Each voter signs the hash of the block.
-     */
-    private List<byte[]> collectSignatures(String proposalId) {
-        List<byte[]> signatures = new ArrayList<>();
-        return signatures;
+        return qc.getViewNumber() == viewNumber && qc.getType().equals(type);
     }
 
     private void collectVote(String nodeId, MSG voteMsg, int timeoutMs) throws Exception {
-        System.out.println("[LEADER] Collected vote for proposal " + nodeId);
+        System.out.println("[LEADER] Collected vote from " + voteMsg.getFrom() + " for proposal " + nodeId);
         votes.computeIfAbsent(nodeId, k -> ConcurrentHashMap.newKeySet());
         votes.get(nodeId).add(voteMsg);
         System.out.println("[LEADER] Total votes for proposal " + nodeId + ": " + votes.get(nodeId).size());
@@ -434,7 +437,6 @@ public class HotStuffImpl {
         List<MSG> quorumMessages = Collections.synchronizedList(new ArrayList<>());
         Object lock = new Object();
 
-        // Start a thread to collect messages
         Thread collectorThread = new Thread(() -> {
             while (quorumMessages.size() < n - f) {
                 synchronized (messages) {
@@ -443,7 +445,7 @@ public class HotStuffImpl {
                             quorumMessages.add(msg);
                             if (quorumMessages.size() >= n - f) {
                                 synchronized (lock) {
-                                    lock.notify(); // Notify the waiting thread
+                                    lock.notify();
                                 }
                                 break;
                             }
@@ -455,7 +457,6 @@ public class HotStuffImpl {
 
         collectorThread.start();
 
-        // Wait for the quorum to be reached
         synchronized (lock) {
             while (quorumMessages.size() < n - f) {
                 lock.wait();
@@ -465,7 +466,6 @@ public class HotStuffImpl {
         return quorumMessages;
     }
 
-    // broadcast, sendTo, getLedger unchanged except ledger type
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
         System.out.println("Broadcasting to all members: " + deserializedMsg);
@@ -484,5 +484,7 @@ public class HotStuffImpl {
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
-    public List<Node> getLedger() { return Collections.unmodifiableList(ledger); }
+    public List<Node> getLedger() { 
+        return Collections.unmodifiableList(ledger); 
+    }
 }

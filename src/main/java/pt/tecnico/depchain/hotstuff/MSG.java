@@ -2,8 +2,6 @@ package pt.tecnico.depchain.hotstuff;
 
 import java.io.*;
 
-import java.util.Set;
-
 /**
  * MSG
  *  ├─ block
@@ -12,15 +10,17 @@ import java.util.Set;
 public class MSG implements Serializable {
     private final String type;
     private final Node node;
-    public final int viewNumber;
-    public final QuorumCertificate justification;
+    private final int viewNumber;
+    private final QuorumCertificate justification;
     private String partialSignature;
+    private final String from; // sender id
 
-    public MSG(String type, Node node, QuorumCertificate qc, int curRound) {
+    public MSG(String type, Node node, QuorumCertificate qc, int viewNumber, String from) {
         this.type = type;
         this.node = node;
-        this.viewNumber = curRound;
+        this.viewNumber = viewNumber;
         this.justification = qc;
+        this.from = from;
     }
 
     public String getType() {
@@ -33,6 +33,10 @@ public class MSG implements Serializable {
 
     public int getViewNumber() {
         return viewNumber;
+    }
+
+    public String getFrom() {
+        return from;
     }
 
     public void setPartialSignature(String partialSignature) {
@@ -66,6 +70,7 @@ public class MSG implements Serializable {
     public String toString() {
         return "MSG{" +
                 "type='" + type + '\'' +
+                ", from='" + from + '\'' +
                 ", nodeId='" + (node != null ? node.getId() : "null") + '\'' +
                 ", viewNumber=" + viewNumber +
                 ", justification=" + justification +
