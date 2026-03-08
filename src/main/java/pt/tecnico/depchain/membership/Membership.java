@@ -5,22 +5,26 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
+import java.util.Collections;
 
 import java.security.*;
 import java.security.spec.*;
 import java.security.cert.X509Certificate;
+import java.security.KeyStore;
+import java.security.PrivateKey;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.io.FileInputStream;
 import java.util.Base64;
 
 // TODO: Generate the public keys and MAC keys for all nodes at startup and distribute them
 
 public final class Membership {
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
-    private static final Map<String, byte[]> MAC_KEYS = new ConcurrentHashMap<>();
+    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>(); // TODO
     private static final Map<String, AtomicLong> LAST_SEQS = new ConcurrentHashMap<>();
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> PORTS = new ConcurrentHashMap<>();
@@ -29,14 +33,12 @@ public final class Membership {
 
     private final String id;
     private final PublicKey pk;
-    private final byte[] macKey;
     private final String host;
     private final int port;
 
-    private Membership(String id, PublicKey pk, byte[] macKey, String host, int port) {
+    private Membership(String id, PublicKey pk, String host, int port) {
         this.id = id;
         this.pk = pk;
-        this.macKey = macKey;
         this.host = host;
         this.port = port;
     }
@@ -44,24 +46,38 @@ public final class Membership {
     public static Membership getMember(String id) {
         if (id == null) return null;
         PublicKey pk = PUBLIC_KEYS.get(id);
-        byte[] mac = MAC_KEYS.get(id);
         String host = HOSTS.get(id);
         Integer port = PORTS.get(id);
-        if (pk == null || mac == null || host == null || port == null) return null;
-        return new Membership(id, pk, mac, host, port);
+        if (pk == null || host == null || port == null) return null;
+        return new Membership(id, pk, host, port);
     }
 
-    public static void register(String id, PublicKey pubKey, byte[] macKey, String host, int port) {
+    public static void register(String id, String host, int port) {
         if (id == null) return;
-        if (pubKey != null) PUBLIC_KEYS.put(id, pubKey);
-        if (macKey != null) MAC_KEYS.put(id, macKey);
         HOSTS.put(id, host);
         PORTS.put(id, port);
     }
 
-    public static void storeKeyPair(String nodeId, KeyPair keyPair) throws Exception {
-        PUBLIC_KEYS.put(nodeId, keyPair.getPublic());
-        MAC_KEYS.put(nodeId, CryptoUtils.generateHmacKey()); // Generate a MAC key for the node
+    public static void loadKeyStore(String keyStorePath, String keyStorePassword) throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("JKS");
+        try (FileInputStream fis = new FileInputStream(keyStorePath)) {
+            keyStore.load(fis, keyStorePassword.toCharArray());
+        }
+
+        // Iterate through all entries in the KeyStore
+        for (String alias : Collections.list(keyStore.aliases())) {
+            if (keyStore.isKeyEntry(alias)) {
+                // Load private key and public key
+                PrivateKey privateKey = (PrivateKey) keyStore.getKey(alias, keyStorePassword.toCharArray());
+                PublicKey publicKey = keyStore.getCertificate(alias).getPublicKey();
+
+                // Store keys in the maps
+                PRIVATE_KEYS.put(alias, privateKey);
+                PUBLIC_KEYS.put(alias, publicKey);
+
+                System.out.println("Loaded private and public keys for " + alias);
+            }
+        }
     }
 
     public static void loadCsvFile(String path) throws Exception {
@@ -71,21 +87,17 @@ public final class Membership {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] parts = line.split(",", -1);
-                if (parts.length < 6) continue;
+                if (parts.length < 3) continue;
                 String id = parts[0].trim();
-                String b64Pub = parts[3].trim();
-                String b64Priv = parts[4].trim(); 
-                String b64Mac = parts[5].trim();
-                byte[] pubBytes = Base64.getDecoder().decode(b64Pub);
-                byte[] macBytes = Base64.getDecoder().decode(b64Mac);
-                PublicKey pk = CryptoUtils.bytesToPublicKey(pubBytes);
-                // PrivateKey sk = CryptoUtils.bytesToPrivateKey(Base64.getDecoder().decode(b64Priv));
-                KeyPair keyPair = new KeyPair(pk, null);
                 String host = parts[1].trim();
                 int port = Integer.parseInt(parts[2].trim());
-                register(id, keyPair.getPublic(), macBytes, host, port);
+                register(id, host, port);
             }
         }
+    }
+
+    public static PrivateKey getPrivateKey(String nodeId) {
+        return PRIVATE_KEYS.get(nodeId);
     }
 
     public static boolean isReplay(String senderId, long seq) {
@@ -106,10 +118,6 @@ public final class Membership {
         return PUBLIC_KEYS.get(id);
     }
 
-    public static byte[] getMacKey(String id) {
-        return MAC_KEYS.get(id);
-    }
-
     public static String getId(String host, int port) {
         for (String id : HOSTS.keySet()) {
             if (HOSTS.get(id).equals(host) && PORTS.get(id) == port) {
@@ -121,8 +129,7 @@ public final class Membership {
 
     public static KeyPair getKeyPair(String id) {
         PublicKey pk = PUBLIC_KEYS.get(id);
-        byte[] mac = MAC_KEYS.get(id);
-        if (pk == null || mac == null) return null;
+        if (pk == null) return null;
         return new KeyPair(pk, null); // private key is not stored in Membership
     }
 
@@ -136,25 +143,6 @@ public final class Membership {
 
     public static Map<String, String> getMembersHosts() {
         return new HashMap<>(HOSTS);
-    }
-
-    private static final Map<String, X509Certificate> CERTIFICATES = new ConcurrentHashMap<>();
-    private static PublicKey caPublicKey;
-
-    public static void registerCertificate(String nodeId, X509Certificate certificate) throws Exception {
-        if (certificate == null) throw new IllegalArgumentException("Certificate cannot be null");
-        certificate.checkValidity(); // Ensure the certificate is valid
-        certificate.verify(caPublicKey); // Verify the certificate using the CA's public key
-        CERTIFICATES.put(nodeId, certificate);
-        PUBLIC_KEYS.put(nodeId, certificate.getPublicKey());
-    }
-
-    public static void setCAPublicKey(PublicKey publicKey) {
-        caPublicKey = publicKey;
-    }
-
-    public static X509Certificate getCertificate(String nodeId) {
-        return CERTIFICATES.get(nodeId);
     }
 
     /**

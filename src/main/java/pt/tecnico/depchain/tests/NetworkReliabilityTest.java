@@ -94,15 +94,27 @@ public class NetworkReliabilityTest {
         int senderPort = 8999;
         int recvPort = 9000;
 
+        // Load the KeyStore
+        String keyStorePath = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+        String keyStorePassword = "changeit"; 
+        Membership.loadKeyStore(keyStorePath, keyStorePassword);
+
+        // Retrieve private key and public key from the KeyStore
+        PrivateKey privateKeyS = Membership.getPrivateKey(senderId);
+        PublicKey publicKeyS = Membership.getPublicKey(senderId);
+        KeyPair kpSender = new KeyPair(publicKeyS, privateKeyS);
+
+        PrivateKey privateKeyR = Membership.getPrivateKey(recvId);
+        PublicKey publicKeyR = Membership.getPublicKey(recvId);
+        KeyPair kpRecv = new KeyPair(publicKeyR, privateKeyR);
+
         // generate keys and mac keys
-        KeyPair kpSender = CryptoUtils.generateECKeyPair();
-        KeyPair kpRecv = CryptoUtils.generateECKeyPair();
         byte[] macSender = CryptoUtils.generateHmacKey();
         byte[] macRecv = CryptoUtils.generateHmacKey();
 
         // register membership
-        Membership.register(senderId, kpSender.getPublic(), macSender, "localhost", senderPort);
-        Membership.register(recvId, kpRecv.getPublic(), macRecv, "localhost", recvPort);
+        Membership.register(senderId, "localhost", senderPort);
+        Membership.register(recvId, "localhost", recvPort);
 
         // eagerly derive ECDH-based symmetric MAC keys for all peers
         Membership.buildDHMacKeys(senderId, kpSender.getPrivate());
@@ -117,7 +129,7 @@ public class NetworkReliabilityTest {
         int total = 20;
         for (int i = 1; i <= total; i++) {
             String msg = "hello-" + i;
-            boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, msg.getBytes(), senderId, kpSender.getPrivate(), macSender, 300);
+            boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, msg.getBytes(), senderId, kpSender.getPrivate(), 300);
             System.out.println("[sender] msg " + i + " acked=" + ok);
             Thread.sleep(100);
         }
@@ -126,7 +138,7 @@ public class NetworkReliabilityTest {
         System.out.println("[sender] sending replay message with old seq...");
         String replayMsg = "replay-test";
         long replaySeq = 1; 
-        boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, replayMsg.getBytes(), senderId, kpSender.getPrivate(), macSender, 300);
+        boolean ok = AuthenticatedPerfectLink.sendWithAck("localhost", recvPort, replayMsg.getBytes(), senderId, kpSender.getPrivate(), 300);
         System.out.println("[sender] replay msg acked=" + ok);
         Thread.sleep(100);
 

@@ -2,12 +2,14 @@ package pt.tecnico.depchain.hotstuff;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
-import pt.tecnico.depchain.crypto.CertificateAuthority;
 
 import java.security.KeyPair;
-import java.security.cert.X509Certificate;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 
 public class HotStuffNodeLauncher {
+    private static HotStuffImpl hotStuffInstance;
+
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
             System.err.println("Usage: java HotStuffNodeLauncher <nodeId> <listenPort>");
@@ -21,25 +23,29 @@ public class HotStuffNodeLauncher {
         String csvFile = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
         Membership.loadCsvFile(csvFile);
 
-        // Generate EC key pair for this node
-        KeyPair keyPair = CryptoUtils.generateECKeyPair();
+        // Load the KeyStore
+        String keyStorePath = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+        String keyStorePassword = "changeit"; 
+        Membership.loadKeyStore(keyStorePath, keyStorePassword);
 
-        // Request a certificate from the CA
-        CertificateAuthority ca = new CertificateAuthority(); // In a real system, this would be centralized
-        X509Certificate certificate = ca.signCertificate(nodeId, keyPair.getPublic());
+        // Retrieve private key and public key from the KeyStore
+        PrivateKey privateKey = Membership.getPrivateKey(nodeId);
+        PublicKey publicKey = Membership.getPublicKey(nodeId);
 
-        // Store the certificate in Membership
-        Membership.registerCertificate(nodeId, certificate);
+        if (privateKey == null || publicKey == null) {
+            throw new IllegalStateException("Private or public key not found for node " + nodeId);
+        }
+
+        KeyPair keyPair = new KeyPair(publicKey, privateKey);
 
         // Build Diffie-Hellman MAC keys for all peers
-        Membership.buildDHMacKeys(nodeId, keyPair.getPrivate());
+        Membership.buildDHMacKeys(nodeId, privateKey);
 
         // Create HotStuffImpl instance for this node
-        byte[] macKey = Membership.getMacKey(nodeId);
-        HotStuffImpl hotStuff = new HotStuffImpl(nodeId, macKey, keyPair);
+        hotStuffInstance = new HotStuffImpl(nodeId, keyPair);
 
         // Start the MainLoop for this node
-        MainLoop mainLoop = new MainLoop(hotStuff, port);
+        MainLoop mainLoop = new MainLoop(hotStuffInstance, port);
         Thread thread = new Thread(mainLoop);
         thread.start();
 
@@ -50,5 +56,9 @@ public class HotStuffNodeLauncher {
         }));
 
         System.out.println("Node " + nodeId + " started on port " + port);
+    }
+
+    public static HotStuffImpl getHotStuffInstance() {
+        return hotStuffInstance;
     }
 }

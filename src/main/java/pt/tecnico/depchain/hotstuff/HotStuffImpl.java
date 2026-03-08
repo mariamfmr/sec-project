@@ -32,18 +32,16 @@ public class HotStuffImpl {
     private final String id;
     private final PrivateKey privKey;
     private final KeyPair keyPair;
-    private final byte[] macKey;
     private final List<String> members;
     private final Map<String, String> hosts;
     private final Map<String, Integer> ports;
     private final int n;
     private final int f;
 
-    public HotStuffImpl(String id, byte[] macKey, KeyPair keyPair) {
+    public HotStuffImpl(String id, KeyPair keyPair) {
         this.id = id;
         this.privKey = keyPair.getPrivate();
         this.keyPair = keyPair;
-        this.macKey = macKey;
 
         // load members from Membership
         this.members = new ArrayList<>(Membership.getMembersPorts().keySet());
@@ -59,10 +57,6 @@ public class HotStuffImpl {
      */
     public String getId() {
         return id;
-    }
-
-    public byte[] getMacKey() {
-        return macKey;
     }
 
     public PrivateKey getPrivateKey() {
@@ -89,6 +83,7 @@ public class HotStuffImpl {
     private static final String PHASE_PREPARE_VOTE = "PREPARE_VOTE";
     private static final String PHASE_PRECOMMIT_VOTE = "PRECOMMIT_VOTE";
     private static final String PHASE_COMMIT_VOTE = "COMMIT_VOTE";
+    private static final String PHASE_NEW_VIEW = "NEW_VIEW";
 
     // Store QCs for each phase
     private QuorumCertificate prepareQC;
@@ -115,8 +110,21 @@ public class HotStuffImpl {
             prepareQCs = new HashSet<>(); // Initialize as an empty set
         }
 
-        // Select highQC (highest prepareQC known)
-        highQC = getHighestPrepareQC(prepareQCs);
+        // For view 0, skip waiting for new-view messages
+        if (curRound.get() > 0) {
+            System.out.println("[LEADER] Waiting for new-view messages...");
+            List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, curRound.get() - 1);
+
+            // Select the highest QC from the new-view messages
+            highQC = newViewMessages.stream()
+                    .map(MSG::getJustification)
+                    .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
+                    .orElse(null);
+        } else {
+            highQC = new QuorumCertificate(null); // Initialize with an empty QC for view 0
+        }
+
+        startTimeout(); // Start timeout for the view
 
         // CREATELEAF (Set parent to highQC.node if exists, else root)
         Node curProposal = new Node(highQC.getNode(), command);
@@ -270,6 +278,46 @@ public class HotStuffImpl {
         ledger.add(msg.getNode());
     }
 
+    private void startTimeout() {
+        new Thread(() -> {
+            try {
+                Thread.sleep(10000); // 10-second timeout
+                System.out.println("[REPLICA] Timeout occurred for view " + curRound.get());
+                nextView(); // Transition to the next view
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }).start();
+    }
+
+    private void nextView() throws Exception {
+        curRound.incrementAndGet(); // Move to the next view
+        System.out.println("[REPLICA] Transitioning to view " + curRound.get());
+        sendNewViewMessage(); // Send new-view message to the new leader
+    }
+
+    private void handleNewViewMessages() throws Exception {
+        List<MSG> newViewMessages = waitForQuorum("new-view", curRound.get() - 1);
+
+        // Select the highest QC from the new-view messages
+        highQC = newViewMessages.stream()
+                .map(MSG::getJustification)
+                .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
+                .orElse(null);
+
+        System.out.println("[LEADER] Received quorum of new-view messages for view " + curRound.get());
+        System.out.println("[LEADER] Selected highQC with viewNumber " + (highQC != null ? highQC.getViewNumber() : "null"));
+
+        // Start the prepare phase
+        preparePhase(null, "Command for view " + curRound.get(), 5000);
+    }
+
+    private void sendNewViewMessage() throws Exception {
+        QuorumCertificate justify = lockedQC != null ? lockedQC : new QuorumCertificate(null);
+        MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, justify, curRound.get());
+        sendTo(currentLeaderId(), MSG.serialize(newViewMsg), 500);
+    }
+
     // receive handlers - this should be run in a background thread by caller
     public void onReceive(byte[] data) throws Exception {
 
@@ -308,6 +356,11 @@ public class HotStuffImpl {
             case PHASE_DECIDE:
                 if (matchingMsg(msg, PHASE_DECIDE, curRound.get())) {
                     handleDecide(msg);
+                }
+                break;
+            case PHASE_NEW_VIEW:
+                if (isLeader() && curRound.get() == msg.getViewNumber() + 1) {
+                    handleNewViewMessages();
                 }
                 break;
             default:
@@ -377,6 +430,41 @@ public class HotStuffImpl {
         System.out.println("[LEADER] Total votes for proposal " + nodeId + ": " + votes.get(nodeId).size());
     }
 
+    private List<MSG> waitForQuorum(String type, int viewNumber) throws InterruptedException {
+        List<MSG> quorumMessages = Collections.synchronizedList(new ArrayList<>());
+        Object lock = new Object();
+
+        // Start a thread to collect messages
+        Thread collectorThread = new Thread(() -> {
+            while (quorumMessages.size() < n - f) {
+                synchronized (messages) {
+                    for (MSG msg : messages.values()) {
+                        if (matchingMsg(msg, type, viewNumber) && !quorumMessages.contains(msg)) {
+                            quorumMessages.add(msg);
+                            if (quorumMessages.size() >= n - f) {
+                                synchronized (lock) {
+                                    lock.notify(); // Notify the waiting thread
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        collectorThread.start();
+
+        // Wait for the quorum to be reached
+        synchronized (lock) {
+            while (quorumMessages.size() < n - f) {
+                lock.wait();
+            }
+        }
+
+        return quorumMessages;
+    }
+
     // broadcast, sendTo, getLedger unchanged except ledger type
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
@@ -393,7 +481,7 @@ public class HotStuffImpl {
 
         MSG deserializedMsg = MSG.deserialize(data);
         System.out.println("Sending to " + destId + ": " + deserializedMsg);
-        AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, macKey, timeoutMs);
+        AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
     public List<Node> getLedger() { return Collections.unmodifiableList(ledger); }

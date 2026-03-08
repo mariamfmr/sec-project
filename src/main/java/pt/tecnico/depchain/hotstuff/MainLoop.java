@@ -38,8 +38,7 @@ public class MainLoop implements Runnable {
                         byte[] data = AuthenticatedPerfectLink.receiveAndAck(
                             socket,
                             hotStuff.getId(),
-                            hotStuff.getPrivateKey(),
-                            Membership.getDHMacKey(hotStuff.getId(), hotStuff.currentLeaderId()) // Use DH MAC key
+                            hotStuff.getPrivateKey()
                         ).getMsg().toByteArray();
 
                         hotStuff.onReceive(data);

@@ -90,9 +90,9 @@ public final class AuthenticatedPerfectLink {
     }
 
     public static Message buildAuthenticatedMessage(byte[] content, long seq, String senderId,
-                                                     PrivateKey sk, byte[] macKey) throws Exception {
+                                                     PrivateKey sk, byte[] dhMacKey) throws Exception {
         byte[] payload = payloadBytes(senderId, seq, content);
-        byte[] mac     = CryptoUtils.hmac(payload, macKey);
+        byte[] mac     = CryptoUtils.hmac(payload, dhMacKey);
         byte[] sig     = CryptoUtils.sign(payload, sk);
         return createDataMessage(content, seq, senderId, mac, sig);
     }
@@ -111,7 +111,7 @@ public final class AuthenticatedPerfectLink {
      * @return {@code true} if an authenticated ACK was received before retries ran out
      */
     public boolean aplSend(String host, int port, byte[] content, String senderId,
-                            PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
+                            PrivateKey sk, int timeoutMs) throws Exception {
         long seq = SequenceManager.next(senderId);
 
         String recipientId = Membership.getId(host, port);
@@ -150,7 +150,7 @@ public final class AuthenticatedPerfectLink {
      *     (no retry: if the ACK is lost the sender's StubbornLink retransmits
      *     the data message, which triggers a fresh ACK)
      */
-    public Message aplReceive(DatagramSocket socket, String myId, PrivateKey mySk, byte[] myMacKey) throws Exception {
+    public Message aplReceive(DatagramSocket socket, String myId, PrivateKey mySk) throws Exception {
         StubbornLink.Received received = pl.pDeliver(socket); // replay-checked
         Message msg = received.msg();
 
@@ -182,12 +182,12 @@ public final class AuthenticatedPerfectLink {
     // -------------------------------------------------------------------------
 
     public static boolean sendWithAck(String host, int port, byte[] content, String senderId,
-                                       PrivateKey sk, byte[] macKey, int timeoutMs) throws Exception {
-        return createDefault().aplSend(host, port, content, senderId, sk, macKey, timeoutMs);
+                                       PrivateKey sk, int timeoutMs) throws Exception {
+        return createDefault().aplSend(host, port, content, senderId, sk, timeoutMs);
     }
 
     public static Message receiveAndAck(DatagramSocket socket, String myId,
-                                         PrivateKey mySk, byte[] myMacKey) throws Exception {
-        return createDefault().aplReceive(socket, myId, mySk, myMacKey);
+                                         PrivateKey mySk) throws Exception {
+        return createDefault().aplReceive(socket, myId, mySk);
     }
 }

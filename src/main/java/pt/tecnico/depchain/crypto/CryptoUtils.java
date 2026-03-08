@@ -15,12 +15,6 @@ import java.util.*;
 public final class CryptoUtils {
     private CryptoUtils() {}
 
-    public static KeyPair generateECKeyPair() throws Exception {
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
-        kpg.initialize(new ECGenParameterSpec("secp256r1"));
-        return kpg.generateKeyPair();
-    }
-
     public static byte[] sign(byte[] data, PrivateKey sk) throws Exception {
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initSign(sk);
