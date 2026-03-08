@@ -1,0 +1,266 @@
+package pt.tecnico.depchain.hotstuff;
+
+import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Disabled;
+
+import pt.tecnico.depchain.membership.Membership;
+
+import java.security.KeyPair;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Integration tests for the HotStuff consensus protocol.
+ *
+ * Tests run replicas in-process (same JVM) using real UDP sockets on
+ * localhost. Each test starts its own set of HotStuffImpl + MainLoop
+ * instances, triggers the bootstrap command, and then asserts on the
+ * ledgers that get populated after a successful consensus round.
+ *
+ * NOTE: HotStuffTest.java (in the main source tree) is the original,
+ * legacy test stub; it is broken by design (getHotStuffInstance()
+ * returns null in the test process because replicas live in child
+ * JVMs). This class supersedes it.
+ */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class HotStuffIntegrationTest {
+
+	// Paths mirror those used by HotStuffReplicaLauncher (relative to project
+	// root).
+	private static final String CSV_PATH = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
+	private static final String KS_PATH = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+	private static final String KS_PASS = "changeit";
+
+	private static final String[] IDS = { "replica1", "replica2", "replica3", "replica4" };
+	private static final int[] PORTS = { 9001, 9002, 9003, 9004 };
+
+	/**
+	 * Active MainLoops started by the current test — stopped in @AfterEach so
+	 * UDP ports are released before the next test binds them.
+	 */
+	private final List<MainLoop> activeLoops = new ArrayList<>();
+
+	// -----------------------------------------------------------------------
+	// Lifecycle
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Load membership (CSV + JKS) and pre-compute ECDH symmetric MAC keys for
+	 * all replicas once for the entire test class. Membership is a static
+	 * singleton so this is safe across all tests in the class.
+	 */
+	@BeforeAll
+	static void setupMembership() throws Exception {
+		Membership.loadCsvFile(CSV_PATH);
+		Membership.loadKeyStore(KS_PATH, KS_PASS);
+		for (String id : IDS) {
+			Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
+		}
+	}
+
+	/**
+	 * Stop every MainLoop started by the current test and wait for its executor
+	 * threads to actually finish before returning, so UDP ports are fully
+	 * released before the next test binds them.
+	 */
+	@AfterEach
+	void teardown() throws InterruptedException {
+		for (MainLoop ml : activeLoops) {
+			ml.stop();
+		}
+		for (MainLoop ml : activeLoops) {
+			ml.awaitTermination(3, TimeUnit.SECONDS);
+		}
+		activeLoops.clear();
+	}
+
+	// -----------------------------------------------------------------------
+	// Helpers
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Creates a HotStuffImpl for {@code id}, starts its MainLoop on {@code port},
+	 * registers it for teardown, and waits 300 ms for the socket to bind.
+	 */
+	private HotStuffImpl startReplica(String id, int port) throws Exception {
+		PrivateKey privateKey = Membership.getPrivateKey(id);
+		PublicKey publicKey = Membership.getPublicKey(id);
+		KeyPair keyPair = new KeyPair(publicKey, privateKey);
+
+		HotStuffImpl hs = new HotStuffImpl(id, keyPair);
+		MainLoop ml = new MainLoop(hs, port);
+		Thread t = new Thread(ml, "mainloop-" + id);
+		t.setDaemon(true);
+		t.start();
+		activeLoops.add(ml);
+
+		Thread.sleep(300); // let the socket bind before sending messages
+		return hs;
+	}
+
+	/**
+	 * Polls all supplied replicas until every ledger has at least one entry,
+	 * or {@code timeoutSeconds} elapses.
+	 *
+	 * @return {@code true} if all replicas committed before the deadline
+	 */
+	private static boolean awaitCommit(List<HotStuffImpl> replicas, int timeoutSeconds)
+			throws InterruptedException {
+		long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+		while (System.currentTimeMillis() < deadline) {
+			if (replicas.stream().allMatch(r -> !r.getLedger().isEmpty()))
+				return true;
+			Thread.sleep(200);
+		}
+		return false;
+	}
+
+	// -----------------------------------------------------------------------
+	// Tests
+	// -----------------------------------------------------------------------
+
+	/**
+	 * T1 — Happy path: one full consensus round with all 4 replicas healthy.
+	 *
+	 * Expected outcome: all 4 ledgers contain exactly one entry whose command
+	 * matches the bootstrapped value.
+	 */
+	@Test
+	@Order(1)
+	void testHappyPathOneRound() throws Exception {
+		HotStuffImpl r1 = startReplica("replica1", PORTS[0]);
+		HotStuffImpl r2 = startReplica("replica2", PORTS[1]);
+		HotStuffImpl r3 = startReplica("replica3", PORTS[2]);
+		HotStuffImpl r4 = startReplica("replica4", PORTS[3]);
+		List<HotStuffImpl> all = List.of(r1, r2, r3, r4);
+
+		// preparePhase is blocking — run it on a daemon thread so the test
+		// thread can poll the ledgers concurrently.
+		Thread leaderThread = new Thread(() -> {
+			try {
+				r1.preparePhase("Bootstrap command", 3000);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}, "leader-bootstrap");
+		leaderThread.setDaemon(true);
+		leaderThread.start();
+
+		boolean committed = awaitCommit(all, 30);
+		assertTrue(committed, "All 4 replicas should commit within 30 seconds");
+
+		for (HotStuffImpl r : all) {
+			List<Node> ledger = r.getLedger();
+			assertEquals(1, ledger.size(),
+					"Ledger of " + r.getId() + " should have exactly one committed entry");
+			assertEquals("Bootstrap command", ledger.get(0).getCommand(),
+					"Committed command mismatch on replica " + r.getId());
+		}
+	}
+
+	/**
+	 * T2 — Non-leader replicas ignore preparePhase.
+	 *
+	 * For view 0, replica1 is the leader (members are sorted: the first element
+	 * of {replica1, replica2, replica3, replica4} at index 0 % 4 = 0 is replica1).
+	 * Calling preparePhase on replicas 2-4 must return immediately (isLeader guard)
+	 * without committing anything or blocking.
+	 */
+	@Test
+	@Order(2)
+	void testNonLeaderIgnoresPreparePhase() throws Exception {
+		// No MainLoop or network activity — the isLeader guard exits before any I/O.
+		for (int i = 1; i < IDS.length; i++) {
+			String id = IDS[i];
+			KeyPair keyPair = new KeyPair(Membership.getPublicKey(id), Membership.getPrivateKey(id));
+			HotStuffImpl replica = new HotStuffImpl(id, keyPair);
+
+			long start = System.currentTimeMillis();
+			replica.preparePhase("ignored", 100);
+			long elapsed = System.currentTimeMillis() - start;
+
+			assertTrue(elapsed < 1000,
+					id + ".preparePhase() must return immediately for a non-leader " +
+							"(took " + elapsed + " ms)");
+			assertTrue(replica.getLedger().isEmpty(),
+					id + " ledger must be empty — non-leader must not initiate consensus");
+		}
+	}
+
+	/**
+	 * T3 — Spoofed PREPARE from a non-leader is silently rejected.
+	 *
+	 * The view-0 leader is replica1. A PREPARE message whose 'from' field is
+	 * replica2 must be discarded by handlePrepare without touching the ledger.
+	 * onReceive is public and accepts raw serialised MSG bytes, so no network
+	 * infrastructure is needed for this test.
+	 */
+	@Test
+	@Order(3)
+	void testRejectPrepareFromNonLeader() throws Exception {
+		KeyPair keyPair = new KeyPair(Membership.getPublicKey("replica3"),
+				Membership.getPrivateKey("replica3"));
+		HotStuffImpl replica3 = new HotStuffImpl("replica3", keyPair);
+
+		// Craft a PREPARE message fraudulently attributed to replica2 (not the
+		// view-0 leader), carrying a freshly created genesis-level node.
+		Node evilNode = new Node(null, "evil-command");
+		QuorumCertificate genesisQC = new QuorumCertificate(null);
+		MSG spoofed = new MSG("PREPARE", evilNode, genesisQC, 0, "replica2");
+
+		// Deliver directly — no network needed.
+		replica3.onReceive(MSG.serialize(spoofed));
+
+		assertTrue(replica3.getLedger().isEmpty(),
+				"replica3 must reject a PREPARE whose sender is not the view-0 leader");
+	}
+
+	/**
+	 * T4 — Fault tolerance: consensus succeeds with one replica silent (f = 1).
+	 *
+	 * replica4 is intentionally not started (port 9004 unbound). The three
+	 * remaining replicas must still achieve quorum (n − f = 4 − 1 = 3) and
+	 * commit the command.
+	 *
+	 * Timing note: StubbornLink retries MAX_RETRIES (15) times per destination.
+	 * Using a 100 ms per-message timeout caps the wasted time on unreachable
+	 * replica4 to ≈ 15 × 100 ms × 4 phases = 6 s.
+	 */
+	@Test
+	@Order(4)
+	void testFaultTolerance_OneReplicaUnreachable() throws Exception {
+		HotStuffImpl r1 = startReplica("replica1", PORTS[0]);
+		HotStuffImpl r2 = startReplica("replica2", PORTS[1]);
+		HotStuffImpl r3 = startReplica("replica3", PORTS[2]);
+		// replica4 (port 9004) deliberately not started.
+		List<HotStuffImpl> running = List.of(r1, r2, r3);
+
+		Thread leaderThread = new Thread(() -> {
+			try {
+				// Short timeout per message so failed retries to replica4 don't
+				// stall the test for too long.
+				r1.preparePhase("FaultTest", 100);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}, "leader-fault");
+		leaderThread.setDaemon(true);
+		leaderThread.start();
+
+		boolean committed = awaitCommit(running, 30);
+		assertTrue(committed,
+				"Replicas 1-3 should commit even though replica4 is offline (f=1 fault tolerance)");
+
+		for (HotStuffImpl r : running) {
+			List<Node> ledger = r.getLedger();
+			assertEquals(1, ledger.size(),
+					"Ledger of " + r.getId() + " should have exactly one committed entry");
+			assertEquals("FaultTest", ledger.get(0).getCommand(),
+					"Committed command mismatch on replica " + r.getId());
+		}
+	}
+}
