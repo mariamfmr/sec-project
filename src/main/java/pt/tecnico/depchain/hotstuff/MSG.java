@@ -12,7 +12,7 @@ public class MSG implements Serializable {
     private final Node node;
     private final int viewNumber;
     private final QuorumCertificate justification;
-    private String partialSignature;
+    private byte[] partialSignature;
     private final String from; // sender id
 
     public MSG(String type, Node node, QuorumCertificate qc, int viewNumber, String from) {
@@ -39,11 +39,11 @@ public class MSG implements Serializable {
         return from;
     }
 
-    public void setPartialSignature(String partialSignature) {
+    public void setPartialSignature(byte[] partialSignature) {
         this.partialSignature = partialSignature;
     }
 
-    public String getPartialSignature() {
+    public byte[] getPartialSignature() {
         return partialSignature;
     }
 

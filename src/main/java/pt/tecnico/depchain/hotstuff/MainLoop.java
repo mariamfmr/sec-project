@@ -42,6 +42,7 @@ public class MainLoop implements Runnable {
                         ).getMsg().toByteArray();
 
                         hotStuff.onReceive(data);
+                        System.out.println("Processed message of size " + data.length + " bytes");
                     } catch (Exception e) {
                         if (running) { // Only log errors if the loop is still running
                             System.err.println("Error processing message: " + e.getMessage());

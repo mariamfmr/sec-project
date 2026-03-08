@@ -56,6 +56,19 @@ public class HotStuffNodeLauncher {
         }));
 
         System.out.println("Node " + nodeId + " started on port " + port);
+
+        if ("node1".equals(nodeId) && hotStuffInstance.isLeader(hotStuffInstance.getCurRound().get())) {
+            new Thread(() -> {
+                try {
+                    Thread.sleep(5_000); // wait 10 seconds for manual startup of other nodes
+                    System.out.println("[BOOTSTRAP] Leader starting initial proposal");
+                    hotStuffInstance.preparePhase("Bootstrap command", 5000);
+                } catch (Exception e) {
+                    System.err.println("Failed to bootstrap: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            }, "bootstrap-thread").start();
+        }
     }
 
     public static HotStuffImpl getHotStuffInstance() {

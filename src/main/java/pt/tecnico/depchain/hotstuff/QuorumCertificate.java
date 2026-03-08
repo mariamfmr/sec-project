@@ -7,6 +7,7 @@ import java.util.stream.Stream;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.nio.charset.StandardCharsets;
 
 
 /**
@@ -17,7 +18,7 @@ import java.util.stream.Collectors;
 public class QuorumCertificate implements Serializable {
     private final String type;
     private final Node node;
-    private final List<String> signatures;
+    private final List<byte[]> signatures;
     private final int viewNumber;
 
     public QuorumCertificate(Set<MSG> votes) {
@@ -54,7 +55,7 @@ public class QuorumCertificate implements Serializable {
         return node != null ? node.getId() : "null";
     }
 
-    public List<String> getSignatures() {
+    public List<byte[]> getSignatures() {
         return Collections.unmodifiableList(signatures);
     }
 
@@ -73,7 +74,7 @@ public class QuorumCertificate implements Serializable {
                 ", nodeId='" + getNodeId() + '\'' +
                 ", viewNumber=" + viewNumber +
                 ", signatures=" + signatures.stream()
-                    .map(String::toString)
+                    .map(sig -> new String(sig, StandardCharsets.UTF_8))
                     .collect(Collectors.joining(", ")) +
                 '}';
     }
