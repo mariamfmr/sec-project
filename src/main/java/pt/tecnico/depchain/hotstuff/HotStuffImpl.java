@@ -141,10 +141,20 @@ public class HotStuffImpl {
         System.out.println("[REPLICA] Received PREPARE from leader " + msg.getFrom() + " for node " + msg.getNode().getId());
 
         // Line 9: if m.node extends from m.justify.node ∧ safeNode(m.node, m.justify)
-        if (msg.getNode().getParent() != null && 
-            msg.getNode().getParent().equals(msg.getJustification().getNode()) && 
-            safeNode(msg.getNode(), msg.getJustification())) {
-            
+        // Special case: for genesis (parent == null && justify.node == null), allow extension
+        Node proposalParent = msg.getNode().getParent();
+        Node justifyNode = msg.getJustification() != null ? msg.getJustification().getNode() : null;
+        
+        boolean extendsFromJustify = false;
+        if (proposalParent == null && justifyNode == null) {
+            // Genesis case: both are null, extension is valid
+            extendsFromJustify = true;
+        } else if (proposalParent != null && proposalParent.equals(justifyNode)) {
+            // Normal case: proposal extends from QC's node
+            extendsFromJustify = true;
+        }
+        
+        if (extendsFromJustify && safeNode(msg.getNode(), msg.getJustification())) {
             // Line 10: send voteMsg(prepare, m.node, ⊥) to leader(curView)
             MSG voteMsg = new MSG(PHASE_PREPARE_VOTE, msg.getNode(), null, msg.getViewNumber(), id);
             
@@ -153,6 +163,9 @@ public class HotStuffImpl {
             voteMsg.setPartialSignature(signature);
             
             sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
+            System.out.println("[REPLICA] Sent PREPARE_VOTE to leader");
+        } else {
+            System.out.println("[REPLICA] Rejected PREPARE: extension check failed or unsafe node");
         }
     }
 
