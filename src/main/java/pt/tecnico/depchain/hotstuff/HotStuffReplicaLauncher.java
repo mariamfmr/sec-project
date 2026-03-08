@@ -9,6 +9,7 @@ import java.security.PublicKey;
 
 public class HotStuffReplicaLauncher {
     private static HotStuffImpl hotStuffInstance;
+    private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
@@ -24,7 +25,7 @@ public class HotStuffReplicaLauncher {
         Membership.loadCsvFile(csvFile);
 
         // Load the KeyStore
-        String keyStorePath = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+        String keyStorePath = KEYS_PATH + "/truststore.jks";
         String keyStorePassword = "changeit"; 
         Membership.loadKeyStore(keyStorePath, keyStorePassword);
 
@@ -60,7 +61,7 @@ public class HotStuffReplicaLauncher {
         if ("replica1".equals(replicaId) && hotStuffInstance.isLeader(hotStuffInstance.getCurRound().get())) {
             new Thread(() -> {
                 try {
-                    Thread.sleep(5_000); // wait 10 seconds for manual startup of other replicas
+                    Thread.sleep(5_000); // wait for other replicas to start
                     System.out.println("[BOOTSTRAP] Leader starting initial proposal");
                     hotStuffInstance.preparePhase("Bootstrap command", 5000);
                 } catch (Exception e) {
@@ -70,7 +71,7 @@ public class HotStuffReplicaLauncher {
             }, "bootstrap-thread").start();
         }
     }
-
+    
     public static HotStuffImpl getHotStuffInstance() {
         return hotStuffInstance;
     }

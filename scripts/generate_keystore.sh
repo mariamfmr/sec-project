@@ -1,8 +1,11 @@
 #!/bin/bash
 
 # Variables
-KEYSTORE="truststore.jks"
+KEY_DIR="src/main/java/pt/tecnico/depchain/keys"
+KEYSTORE="$KEY_DIR/truststore.jks"
 PASSWORD="changeit"
+
+mkdir -p $KEY_DIR
 
 # Remove existing KeyStore
 rm -f $KEYSTORE
