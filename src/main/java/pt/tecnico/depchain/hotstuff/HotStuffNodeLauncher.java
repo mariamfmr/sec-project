@@ -2,8 +2,10 @@ package pt.tecnico.depchain.hotstuff;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
+import pt.tecnico.depchain.crypto.CertificateAuthority;
 
 import java.security.KeyPair;
+import java.security.cert.X509Certificate;
 
 public class HotStuffNodeLauncher {
     public static void main(String[] args) throws Exception {
@@ -22,11 +24,18 @@ public class HotStuffNodeLauncher {
         // Generate EC key pair for this node
         KeyPair keyPair = CryptoUtils.generateECKeyPair();
 
+        // Request a certificate from the CA
+        CertificateAuthority ca = new CertificateAuthority(); // In a real system, this would be centralized
+        X509Certificate certificate = ca.signCertificate(nodeId, keyPair.getPublic());
+
+        // Store the certificate in Membership
+        Membership.registerCertificate(nodeId, certificate);
+
         // Build Diffie-Hellman MAC keys for all peers
         Membership.buildDHMacKeys(nodeId, keyPair.getPrivate());
 
         // Create HotStuffImpl instance for this node
-        byte[] macKey = Membership.getMacKey(nodeId); // Retrieve this node's MAC key
+        byte[] macKey = Membership.getMacKey(nodeId);
         HotStuffImpl hotStuff = new HotStuffImpl(nodeId, macKey, keyPair);
 
         // Start the MainLoop for this node

@@ -9,7 +9,7 @@ import java.util.Set;
  *  ├─ block
  *  └─ QC
  */
-public class MSG {
+public class MSG implements Serializable {
     private final String type;
     private final Node node;
     public final int viewNumber;

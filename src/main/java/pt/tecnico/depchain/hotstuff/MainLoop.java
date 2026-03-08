@@ -21,6 +21,10 @@ public class MainLoop implements Runnable {
         this.running = true;
     }
 
+    public HotStuffImpl getHotStuff() {
+        return hotStuff;
+    }
+
     @Override
     public void run() {
         try {

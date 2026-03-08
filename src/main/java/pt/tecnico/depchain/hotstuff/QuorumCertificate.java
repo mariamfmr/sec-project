@@ -1,5 +1,7 @@
 package pt.tecnico.depchain.hotstuff;
 
+import java.io.Serializable;
+
 import java.util.Collections;
 import java.util.stream.Stream;
 import java.util.List;
@@ -12,20 +14,28 @@ import java.util.stream.Collectors;
  *  ├─ blockId
  *  └─ signatures
  */
-public class QuorumCertificate {
+public class QuorumCertificate implements Serializable {
     private final String type;
     private final Node node;
     private final List<String> signatures;
     private final int viewNumber;
 
-    public QuorumCertificate( Set<MSG> votes) {
-        this.type = votes.stream().findFirst().map(MSG::getType).orElse(null);
-        this.node = votes.stream().findFirst().map(MSG::getNode).orElse(null);
-        this.signatures = votes.stream()
-            .map(MSG::getPartialSignature)
-            .filter(sig -> sig != null)
-            .collect(Collectors.toList());
-        this.viewNumber = votes.stream().findFirst().map(MSG::getViewNumber).orElse(0);
+    public QuorumCertificate(Set<MSG> votes) {
+        if (votes == null || votes.isEmpty()) {
+            System.out.println("[QuorumCertificate] No votes provided, initializing empty QC.");
+            this.type = null;
+            this.node = null;
+            this.signatures = Collections.emptyList();
+            this.viewNumber = 0;
+        } else {
+            this.type = votes.stream().findFirst().map(MSG::getType).orElse(null);
+            this.node = votes.stream().findFirst().map(MSG::getNode).orElse(null);
+            this.signatures = votes.stream()
+                .map(MSG::getPartialSignature)
+                .filter(sig -> sig != null)
+                .collect(Collectors.toList());
+            this.viewNumber = votes.stream().findFirst().map(MSG::getViewNumber).orElse(0);
+        }
     }
 
     public String getType() {

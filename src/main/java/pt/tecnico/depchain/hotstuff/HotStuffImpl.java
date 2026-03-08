@@ -111,6 +111,10 @@ public class HotStuffImpl {
 
         System.out.println("[LEADER] Proposing command: " + command);
 
+        if (prepareQCs == null) {
+            prepareQCs = new HashSet<>(); // Initialize as an empty set
+        }
+
         // Select highQC (highest prepareQC known)
         highQC = getHighestPrepareQC(prepareQCs);
 
@@ -368,13 +372,15 @@ public class HotStuffImpl {
 
     private void collectVote(String nodeId, MSG voteMsg, int timeoutMs) throws Exception {
         System.out.println("[LEADER] Collected vote for proposal " + nodeId);
+        votes.computeIfAbsent(nodeId, k -> ConcurrentHashMap.newKeySet());
         votes.get(nodeId).add(voteMsg);
         System.out.println("[LEADER] Total votes for proposal " + nodeId + ": " + votes.get(nodeId).size());
     }
 
     // broadcast, sendTo, getLedger unchanged except ledger type
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
-        System.out.println("Broadcasting to all members: " + new String(msg, StandardCharsets.UTF_8));
+        MSG deserializedMsg = MSG.deserialize(msg);
+        System.out.println("Broadcasting to all members: " + deserializedMsg);
         for (String m : members) {
             sendTo(m, msg, timeoutMs);
         }
@@ -384,7 +390,9 @@ public class HotStuffImpl {
         String host = hosts.get(destId);
         Integer port = ports.get(destId);
         if (host == null || port == null) return;
-        System.out.println("Sending to " + destId + ": " + new String(data, StandardCharsets.UTF_8));
+
+        MSG deserializedMsg = MSG.deserialize(data);
+        System.out.println("Sending to " + destId + ": " + deserializedMsg);
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, macKey, timeoutMs);
     }
 

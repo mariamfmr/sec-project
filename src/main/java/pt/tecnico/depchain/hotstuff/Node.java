@@ -1,11 +1,13 @@
 package pt.tecnico.depchain.hotstuff;
 
+import java.io.Serializable;
+
 /**
  * Node
  *  ├─ parent
  *  └─ command
  */
-public class Node {
+public class Node implements Serializable {
     private final Node parent;
     private final String command;
     private final String id;

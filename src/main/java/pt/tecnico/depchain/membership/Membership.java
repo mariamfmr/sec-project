@@ -8,6 +8,7 @@ import java.util.HashMap;
 
 import java.security.*;
 import java.security.spec.*;
+import java.security.cert.X509Certificate;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 
@@ -56,6 +57,11 @@ public final class Membership {
         if (macKey != null) MAC_KEYS.put(id, macKey);
         HOSTS.put(id, host);
         PORTS.put(id, port);
+    }
+
+    public static void storeKeyPair(String nodeId, KeyPair keyPair) throws Exception {
+        PUBLIC_KEYS.put(nodeId, keyPair.getPublic());
+        MAC_KEYS.put(nodeId, CryptoUtils.generateHmacKey()); // Generate a MAC key for the node
     }
 
     public static void loadCsvFile(String path) throws Exception {
@@ -130,6 +136,25 @@ public final class Membership {
 
     public static Map<String, String> getMembersHosts() {
         return new HashMap<>(HOSTS);
+    }
+
+    private static final Map<String, X509Certificate> CERTIFICATES = new ConcurrentHashMap<>();
+    private static PublicKey caPublicKey;
+
+    public static void registerCertificate(String nodeId, X509Certificate certificate) throws Exception {
+        if (certificate == null) throw new IllegalArgumentException("Certificate cannot be null");
+        certificate.checkValidity(); // Ensure the certificate is valid
+        certificate.verify(caPublicKey); // Verify the certificate using the CA's public key
+        CERTIFICATES.put(nodeId, certificate);
+        PUBLIC_KEYS.put(nodeId, certificate.getPublicKey());
+    }
+
+    public static void setCAPublicKey(PublicKey publicKey) {
+        caPublicKey = publicKey;
+    }
+
+    public static X509Certificate getCertificate(String nodeId) {
+        return CERTIFICATES.get(nodeId);
     }
 
     /**
