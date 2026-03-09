@@ -99,13 +99,22 @@ public final class Membership {
         return PRIVATE_KEYS.get(replicaId);
     }
 
-    public static boolean isReplay(String senderId, long seq) {
-        AtomicLong last = LAST_SEQS.computeIfAbsent(senderId, k -> new AtomicLong(0));
+    public static boolean isReplay(String receiverId, String senderId, long seq) {
+        String key = receiverId + "|" + senderId;
+        AtomicLong last = LAST_SEQS.computeIfAbsent(key, k -> new AtomicLong(0));
         long prev;
         do {
             prev = last.get();
-            if (seq <= prev) return true;
+            if (seq <= prev) {
+                System.err.println("[LAST_SEQS] REPLAY sender=" + senderId
+                        + " seq=" + seq + " watermark=" + prev
+                        + " thread=" + Thread.currentThread().getName());
+                return true;
+            }
         } while (!last.compareAndSet(prev, seq));
+        System.out.println("[LAST_SEQS] ACCEPT sender=" + senderId
+                + " seq=" + seq + " (prev=" + prev + ")"
+                + " thread=" + Thread.currentThread().getName());
         return false;
     }
     
