@@ -14,7 +14,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -45,6 +44,10 @@ public class HotStuffImpl {
     private static final String PHASE_COMMIT_VOTE = "COMMIT_VOTE";
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
 
+    // Timeout management with exponential backoff
+    private long currentTimeoutMs = 2000; // Initial timeout: 2 seconds
+    private static final long MIN_TIMEOUT_MS = 2000; // 2 seconds
+    private static final long MAX_TIMEOUT_MS = 60000; // 60 seconds max
 
     // Client requests
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
@@ -94,22 +97,25 @@ public class HotStuffImpl {
     }
 
     /**
-     * Line 2-6: Leader's prepare phase
-     * For view 0 (bootstrap): skip new-view collection, propose immediately
-     * For view > 0: wait for new-view quorum before proposing
+     * Line 2-6: Leader's prepare phase with timeout
      */
     public void preparePhase(String command, int timeoutMs) throws Exception {
-        System.out.println("1");
         if (!isLeader(curRound.get())) return;
-        System.out.println("2");
 
         int view = curRound.get();
-        System.out.println("[LEADER] Starting prepare phase for view " + view + " with command: " + command);
+        System.out.println("[LEADER] Starting prepare phase for view " + view + 
+                          " with command: " + command + " (timeout: " + currentTimeoutMs + "ms)");
 
         // Line 3-4: Wait for (n-f) new-view messages (skip for view 0)
         if (view > 0) {
             System.out.println("[LEADER] Waiting for new-view quorum for view " + view + "...");
-            List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, view - 1);
+            List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, view - 1, currentTimeoutMs);
+            
+            if (newViewMessages.size() < n - f) {
+                System.out.println("[LEADER] Timeout waiting for NEW_VIEW quorum, triggering view change");
+                nextView();
+                return;
+            }
             
             highQC = newViewMessages.stream()
                     .map(MSG::getJustification)
@@ -136,7 +142,7 @@ public class HotStuffImpl {
         MSG msg = new MSG(PHASE_PREPARE, curProposal, highQC, view, id);
         broadcast(MSG.serialize(msg), timeoutMs);
         
-        //  After broadcasting PREPARE, wait for quorum of PREPARE votes
+        // After broadcasting PREPARE, wait for quorum of PREPARE votes
         preCommitPhase();
     }
 
@@ -184,33 +190,36 @@ public class HotStuffImpl {
     }
 
     /**
-     * Line 11-14: Leader waits for PREPARE votes and broadcasts PRE-COMMIT
+     * Line 11-14: Leader waits for PREPARE votes with timeout and broadcasts PRE-COMMIT
      */
     private void preCommitPhase() throws Exception {
         if (!isLeader(curRound.get())) return;
 
         int view = curRound.get();
-        System.out.println("[LEADER] Waiting for PREPARE vote quorum for view " + view + "...");
+        System.out.println("[LEADER] Waiting for PREPARE vote quorum for view " + view + 
+                          " (timeout: " + currentTimeoutMs + "ms)...");
         
-        try {
-            // Line 12: wait for (n-f) PREPARE votes
-            List<MSG> prepareVotes = waitForQuorum(PHASE_PREPARE_VOTE, view);
-            
-            System.out.println("[LEADER] Got PREPARE quorum! Broadcasting PRE-COMMIT");
-
-            // Line 13: prepareQC ← QC(V)
-            QuorumCertificate qc = new QuorumCertificate(new HashSet<>(prepareVotes));
-            prepareQC = qc;
-
-            // Line 14: broadcast Msg(pre-commit, ⊥, prepareQC)
-            MSG msg = new MSG(PHASE_PRECOMMIT, null, prepareQC, view, id);
-            broadcast(MSG.serialize(msg), 500);
-            
-            //  After broadcasting PRE-COMMIT, wait for quorum of PRE-COMMIT votes
-            commitPhase();
-        } catch (InterruptedException e) {
-            System.out.println("[LEADER] Interrupted waiting for PREPARE votes: " + e.getMessage());
+        // Line 12: wait for (n-f) PREPARE votes with timeout
+        List<MSG> prepareVotes = waitForQuorum(PHASE_PREPARE_VOTE, view, currentTimeoutMs);
+        
+        if (prepareVotes.size() < n - f) {
+            System.out.println("[LEADER] Timeout waiting for PREPARE votes, triggering view change");
+            nextView();
+            return;
         }
+        
+        System.out.println("[LEADER] Got PREPARE quorum! Broadcasting PRE-COMMIT");
+
+        // Line 13: prepareQC ← QC(V)
+        QuorumCertificate qc = new QuorumCertificate(new HashSet<>(prepareVotes));
+        prepareQC = qc;
+
+        // Line 14: broadcast Msg(pre-commit, ⊥, prepareQC)
+        MSG msg = new MSG(PHASE_PRECOMMIT, null, prepareQC, view, id);
+        broadcast(MSG.serialize(msg), 500);
+        
+        // After broadcasting PRE-COMMIT, wait for quorum of PRE-COMMIT votes
+        commitPhase();
     }
 
     /**
@@ -246,33 +255,36 @@ public class HotStuffImpl {
     }
 
     /**
-     * Line 19-22: Leader waits for PRE-COMMIT votes and broadcasts COMMIT
+     * Line 19-22: Leader waits for PRE-COMMIT votes with timeout and broadcasts COMMIT
      */
     private void commitPhase() throws Exception {
         if (!isLeader(curRound.get())) return;
 
         int view = curRound.get();
-        System.out.println("[LEADER] Waiting for PRE-COMMIT vote quorum for view " + view + "...");
+        System.out.println("[LEADER] Waiting for PRE-COMMIT vote quorum for view " + view + 
+                          " (timeout: " + currentTimeoutMs + "ms)...");
         
-        try {
-            // Line 20: wait for (n-f) PRE-COMMIT votes
-            List<MSG> precommitVotes = waitForQuorum(PHASE_PRECOMMIT_VOTE, view);
-            
-            System.out.println("[LEADER] Got PRE-COMMIT quorum! Broadcasting COMMIT");
-
-            // Line 21: precommitQC ← QC(V)
-            QuorumCertificate qc = new QuorumCertificate(new HashSet<>(precommitVotes));
-            precommitQC = qc;
-
-            // Line 22: broadcast Msg(commit, ⊥, precommitQC)
-            MSG msg = new MSG(PHASE_COMMIT, null, precommitQC, view, id);
-            broadcast(MSG.serialize(msg), 500);
-            
-            //  After broadcasting COMMIT, wait for quorum of COMMIT votes
-            decidePhase();
-        } catch (InterruptedException e) {
-            System.out.println("[LEADER] Interrupted waiting for PRE-COMMIT votes: " + e.getMessage());
+        // Line 20: wait for (n-f) PRE-COMMIT votes with timeout
+        List<MSG> precommitVotes = waitForQuorum(PHASE_PRECOMMIT_VOTE, view, currentTimeoutMs);
+        
+        if (precommitVotes.size() < n - f) {
+            System.out.println("[LEADER] Timeout waiting for PRE-COMMIT votes, triggering view change");
+            nextView();
+            return;
         }
+        
+        System.out.println("[LEADER] Got PRE-COMMIT quorum! Broadcasting COMMIT");
+
+        // Line 21: precommitQC ← QC(V)
+        QuorumCertificate qc = new QuorumCertificate(new HashSet<>(precommitVotes));
+        precommitQC = qc;
+
+        // Line 22: broadcast Msg(commit, ⊥, precommitQC)
+        MSG msg = new MSG(PHASE_COMMIT, null, precommitQC, view, id);
+        broadcast(MSG.serialize(msg), 500);
+        
+        // After broadcasting COMMIT, wait for quorum of COMMIT votes
+        decidePhase();
     }
 
     /**
@@ -308,30 +320,36 @@ public class HotStuffImpl {
     }
 
     /**
-     * Line 27-30: Leader waits for COMMIT votes and broadcasts DECIDE
+     * Line 27-30: Leader waits for COMMIT votes with timeout and broadcasts DECIDE
      */
     private void decidePhase() throws Exception {
         if (!isLeader(curRound.get())) return;
         
         int view = curRound.get();
-        System.out.println("[LEADER] Waiting for COMMIT vote quorum for view " + view + "...");
+        System.out.println("[LEADER] Waiting for COMMIT vote quorum for view " + view + 
+                          " (timeout: " + currentTimeoutMs + "ms)...");
         
-        try {
-            // Line 28: wait for (n-f) COMMIT votes
-            List<MSG> commitVotes = waitForQuorum(PHASE_COMMIT_VOTE, view);
-            
-            System.out.println("[LEADER] Got COMMIT quorum! Broadcasting DECIDE");
-
-            // Line 29: commitQC ← QC(V)
-            QuorumCertificate qc = new QuorumCertificate(new HashSet<>(commitVotes));
-            commitQC = qc;
-
-            // Line 30: broadcast Msg(decide, ⊥, commitQC)
-            MSG msg = new MSG(PHASE_DECIDE, null, commitQC, view, id);
-            broadcast(MSG.serialize(msg), 500);
-        } catch (InterruptedException e) {
-            System.out.println("[LEADER] Interrupted waiting for COMMIT votes: " + e.getMessage());
+        // Line 28: wait for (n-f) COMMIT votes with timeout
+        List<MSG> commitVotes = waitForQuorum(PHASE_COMMIT_VOTE, view, currentTimeoutMs);
+        
+        if (commitVotes.size() < n - f) {
+            System.out.println("[LEADER] Timeout waiting for COMMIT votes, triggering view change");
+            nextView();
+            return;
         }
+        
+        System.out.println("[LEADER] Got COMMIT quorum! Broadcasting DECIDE");
+
+        // Line 29: commitQC ← QC(V)
+        QuorumCertificate qc = new QuorumCertificate(new HashSet<>(commitVotes));
+        commitQC = qc;
+
+        // Line 30: broadcast Msg(decide, ⊥, commitQC)
+        MSG msg = new MSG(PHASE_DECIDE, null, commitQC, view, id);
+        broadcast(MSG.serialize(msg), 500);
+        
+        // Decision successful - reset timeout to minimum
+        resetTimeout();
     }
 
     /**
@@ -354,36 +372,39 @@ public class HotStuffImpl {
         // Line 34: execute new commands through m.justify.node
         ledger.add(msg.getJustification().getNode());
 
-        // notify client
+        // Notify client
         String committed = msg.getJustification().getNode().getCommand();
         ClientCommand d = ClientCommand.decodeClientCommand(committed);
         if (d != null) {
             sendClientReply(d.getClientId(), d.getRequestId(), true);
         }
-
-    }
-
-    private void startTimeout(long time) {
-        new Thread(() -> {
-            try {
-                Thread.sleep(time); 
-                System.out.println("[REPLICA] Timeout occurred for view " + curRound.get());
-                nextView(); // Line 35: nextView interrupt
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }).start();
+        
+        System.out.println("[REPLICA] Committed proposal to ledger. Ledger size: " + ledger.size());
+        
+        // Decision successful - reset timeout to minimum
+        resetTimeout();
     }
 
     /**
-     * Line 35-36: nextView interrupt handler
+     * Reset timeout to minimum when progress is made (decision reached)
+     */
+    private void resetTimeout() {
+        currentTimeoutMs = MIN_TIMEOUT_MS;
+        System.out.println("[TIMEOUT] Reset timeout duration to " + MIN_TIMEOUT_MS + "ms");
+    }
+
+    /**
+     * Line 35-36: nextView interrupt handler with exponential backoff
      */
     private void nextView() throws Exception {
         int oldView = curRound.get();
         curRound.incrementAndGet();
         int newView = curRound.get();
         
-        System.out.println("[REPLICA] Timeout in view " + oldView + ", transitioning to view " + newView);
+        // Double the timeout duration (exponential backoff)
+        currentTimeoutMs = Math.min(currentTimeoutMs * 2, MAX_TIMEOUT_MS);
+        System.out.println("[VIEW-CHANGE] Moving from view " + oldView + " to view " + newView + 
+                          ". Next timeout duration: " + currentTimeoutMs + "ms");
         
         // Send NEW_VIEW message to leader of next view
         sendNewViewMessage();
@@ -420,7 +441,7 @@ public class HotStuffImpl {
                 break;
             case PHASE_PREPARE_VOTE:
                 if (matchingMsg(msg, PHASE_PREPARE_VOTE, curRound.get())) {
-                    storeMessage(msg); // Just store, leader waits in preparePhase
+                    storeMessage(msg);
                 }
                 break;
             case PHASE_PRECOMMIT:
@@ -430,7 +451,7 @@ public class HotStuffImpl {
                 break;
             case PHASE_PRECOMMIT_VOTE:
                 if (matchingMsg(msg, PHASE_PRECOMMIT_VOTE, curRound.get())) {
-                    storeMessage(msg); // Just store, leader waits in commitPhase
+                    storeMessage(msg);
                 }
                 break;
             case PHASE_COMMIT:
@@ -440,7 +461,7 @@ public class HotStuffImpl {
                 break;
             case PHASE_COMMIT_VOTE:
                 if (matchingMsg(msg, PHASE_COMMIT_VOTE, curRound.get())) {
-                    storeMessage(msg); // Just store, leader waits in decidePhase
+                    storeMessage(msg);
                 }
                 break;
             case PHASE_DECIDE:
@@ -449,17 +470,17 @@ public class HotStuffImpl {
                 }
                 break;
             case PHASE_NEW_VIEW:
-                // Leader: collect new-view messages, then start prepare phase
                 if (isLeader(msg.getViewNumber() + 1)) {
                     storeMessage(msg);
                     if (msg.getViewNumber() + 1 == curRound.get()) {
                         try {
                             preparePhase("Command for view " + curRound.get(), 5000);
-                        } catch (InterruptedException e) {
-                            System.out.println("[LEADER] Interrupted during prepare phase: " + e.getMessage());
+                        } catch (Exception e) {
+                            System.out.println("[LEADER] Error during prepare phase: " + e.getMessage());
                         }
                     } else {
-                        System.out.println("[LEADER] Queued NEW_VIEW for view " + (msg.getViewNumber() + 1));
+                        System.out.println("[LEADER] Queued NEW_VIEW for view " + 
+                                          (msg.getViewNumber() + 1));
                     }
                 }
                 break;
@@ -494,40 +515,47 @@ public class HotStuffImpl {
 
     private boolean matchingQC(QuorumCertificate qc, String type, int viewNumber) {
         if (qc == null || qc.getNode() == null) return false;
-
         return qc.getViewNumber() == viewNumber && qc.getType().equals(type);
     }
 
-    private List<MSG> waitForQuorum(String type, int viewNumber) throws InterruptedException {
+    /**
+     * Wait for quorum with timeout support for exponential backoff.
+     * Returns collected messages even if quorum not reached (timeout case).
+     */
+    private List<MSG> waitForQuorum(String type, int viewNumber, long timeoutMs) {
         List<MSG> quorumMessages = Collections.synchronizedList(new ArrayList<>());
-        Object lock = new Object();
+        long startTime = System.currentTimeMillis();
 
-        Thread collectorThread = new Thread(() -> {
-            while (quorumMessages.size() < n - f) {
-                synchronized (messages) {
-                    for (MSG msg : messages.values()) {
-                        if (matchingMsg(msg, type, viewNumber) && !quorumMessages.contains(msg)) { // TODO, optimize lookup
-                            quorumMessages.add(msg);
-                            if (quorumMessages.size() >= n - f) {
-                                synchronized (lock) {
-                                    lock.notify();
-                                }
-                                break;
-                            }
+        System.out.println("[QUORUM] Waiting for " + type + " quorum (view=" + viewNumber + 
+                          ", timeout=" + timeoutMs + "ms, need " + (n - f) + " messages)");
+
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            synchronized (messages) {
+                for (MSG msg : messages.values()) {
+                    if (matchingMsg(msg, type, viewNumber) && !quorumMessages.contains(msg)) {
+                        quorumMessages.add(msg);
+                        System.out.println("[QUORUM] Collected " + quorumMessages.size() + 
+                                          "/" + (n - f) + " messages for " + type);
+                        
+                        if (quorumMessages.size() >= n - f) {
+                            System.out.println("[QUORUM] Quorum reached for " + type);
+                            return quorumMessages;
                         }
                     }
                 }
             }
-        });
-
-        collectorThread.start();
-
-        synchronized (lock) {
-            while (quorumMessages.size() < n - f) {
-                lock.wait();
+            
+            try {
+                Thread.sleep(10); // Avoid busy wait
+            } catch (InterruptedException e) {
+                System.out.println("[QUORUM] Interrupted while waiting for " + type);
+                return quorumMessages;
             }
         }
 
+        // Timeout reached
+        System.out.println("[TIMEOUT] Timeout while waiting for " + type + " quorum for view " + 
+                          viewNumber + " (collected " + quorumMessages.size() + "/" + (n - f) + ")");
         return quorumMessages;
     }
 
@@ -556,13 +584,13 @@ public class HotStuffImpl {
     public void onClientRequest(ClientRequest req) throws Exception {
         if (req == null) return;
 
-        // verify client signature
+        // Verify client signature
         if (!DepChainClient.verifyClientRequest(req)) {
             System.err.println("[REPLICA] Invalid client request signature from " + req.getClientId());
             return;
         }
 
-        // dedup
+        // Dedup
         if (!seenClientRequests.add(req.getRequestId())) {
             return;
         }
