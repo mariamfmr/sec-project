@@ -55,7 +55,7 @@ class HotStuffIntegrationTest {
 	 */
 	@BeforeAll
 	static void setupMembership() throws Exception {
-		Membership.loadCsvFile(CSV_PATH);
+		Membership.loadCsvFile(CSV_PATH, false);
 		Membership.loadKeyStore(KS_PATH, KS_PASS);
 		for (String id : IDS) {
 			Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));

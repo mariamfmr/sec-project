@@ -1,8 +1,10 @@
 package pt.tecnico.depchain.hotstuff;
 
+import pt.tecnico.depchain.client.ClientRequest;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
-import pt.tecnico.depchain.membership.Membership;
 
+import java.io.ByteArrayInputStream;
+import java.io.ObjectInputStream;
 import java.net.DatagramSocket;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,7 +31,7 @@ public class MainLoop implements Runnable {
     @Override
     public void run() {
         try {
-            socket = new DatagramSocket(listenPort); 
+            socket = new DatagramSocket(listenPort);
             System.out.println("Node listening on port: " + listenPort);
 
             while (running) {
@@ -42,7 +44,15 @@ public class MainLoop implements Runnable {
 
                     executorService.submit(() -> {
                         try {
-                            hotStuff.onReceive(data);
+                            Object obj = tryDeserializeJavaObject(data);
+
+                            if (obj instanceof ClientRequest) {
+                                hotStuff.onClientRequest((ClientRequest) obj);
+                            } else {
+                                // default path: HotStuff protocol message
+                                hotStuff.onReceive(data);
+                            }
+
                             System.out.println("Processed message of size " + data.length + " bytes");
                         } catch (Exception e) {
                             System.err.println("Error processing message: " + e.getMessage());
@@ -50,23 +60,31 @@ public class MainLoop implements Runnable {
                         }
                     });
                 } catch (Exception e) {
-                    if (running) { // Only log errors if the loop is still running
+                    if (running) {
                         System.err.println("Error in MainLoop receive: " + e.getMessage());
                         e.printStackTrace();
                     }
                 }
             }
         } catch (Exception e) {
-            if (running) { // Only log errors if the loop is still running
+            if (running) {
                 System.err.println("Error in MainLoop: " + e.getMessage());
                 e.printStackTrace();
             }
         } finally {
             executorService.shutdown();
             if (socket != null && !socket.isClosed()) {
-                socket.close(); // Ensure the socket is closed
+                socket.close();
             }
             System.out.println("MainLoop stopped.");
+        }
+    }
+
+    private Object tryDeserializeJavaObject(byte[] data) {
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data))) {
+            return in.readObject();
+        } catch (Exception e) {
+            return null;
         }
     }
 

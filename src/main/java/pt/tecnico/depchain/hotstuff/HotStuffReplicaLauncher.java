@@ -22,7 +22,7 @@ public class HotStuffReplicaLauncher {
 
         // Load membership information
         String csvFile = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-        Membership.loadCsvFile(csvFile);
+        Membership.loadCsvFile(csvFile, false);
 
         // Load the KeyStore
         String keyStorePath = KEYS_PATH + "/truststore.jks";

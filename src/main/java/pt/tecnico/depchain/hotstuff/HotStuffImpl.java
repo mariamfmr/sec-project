@@ -1,5 +1,9 @@
 package pt.tecnico.depchain.hotstuff;
 
+import pt.tecnico.depchain.client.ClientReply;
+import pt.tecnico.depchain.client.ClientRequest;
+import pt.tecnico.depchain.client.DepChainClient;
+import pt.tecnico.depchain.client.ClientCommand;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
@@ -8,9 +12,11 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.nio.charset.StandardCharsets;
 
 public class HotStuffImpl {
 
@@ -39,6 +45,11 @@ public class HotStuffImpl {
     private static final String PHASE_COMMIT_VOTE = "COMMIT_VOTE";
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
 
+
+    // Client requests
+    private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
+    private final BlockingQueue<ClientCommand> commandQueue = new LinkedBlockingQueue<>();
+
     // Store QCs for each phase
     private QuorumCertificate prepareQC;
     private QuorumCertificate precommitQC;
@@ -57,6 +68,9 @@ public class HotStuffImpl {
         this.hosts = Membership.getMembersHosts();
         this.n = members.size();
         this.f = (n - 1) / 3;
+
+        // Process client commands
+        startCommandProcessor();
     }
 
     public String getId() {
@@ -339,7 +353,14 @@ public class HotStuffImpl {
         
         // Line 34: execute new commands through m.justify.node
         ledger.add(msg.getJustification().getNode());
-        System.out.println("[REPLICA] Committed (command):" + msg.getJustification().getNode().getCommand() + " proposal to ledger. Ledger size: " + ledger.size());
+
+        // notify client
+        String committed = msg.getJustification().getNode().getCommand();
+        ClientCommand d = ClientCommand.decodeClientCommand(committed);
+        if (d != null) {
+            sendClientReply(d.getClientId(), d.getRequestId(), true);
+        }
+
     }
 
     private void startTimeout(long time) {
@@ -530,5 +551,79 @@ public class HotStuffImpl {
 
     public List<Node> getLedger() { 
         return Collections.unmodifiableList(ledger); 
+    }
+
+    public void onClientRequest(ClientRequest req) throws Exception {
+        if (req == null) return;
+
+        // verify client signature
+        if (!DepChainClient.verifyClientRequest(req)) {
+            System.err.println("[REPLICA] Invalid client request signature from " + req.getClientId());
+            return;
+        }
+
+        // dedup
+        if (!seenClientRequests.add(req.getRequestId())) {
+            return;
+        }
+
+        // Queue the command instead of proposing immediately
+        ClientCommand cmd = new ClientCommand(req.getClientId(), req.getRequestId(), req.getCommand());
+        commandQueue.offer(cmd);
+        System.out.println("Queued client command: " + req.getRequestId());
+    }
+
+    private void sendClientReply(String clientId, String requestId, boolean executed) {
+        try {
+            ClientReply rep = new ClientReply(id, requestId, executed, curRound.get());
+            byte[] sig = CryptoUtils.sign(rep.signingBytes(), privKey);
+            rep.setSignature(sig);
+            sendTo(clientId, CryptoUtils.serializeObject(rep), 500);
+        } catch (Exception e) {
+            System.err.println("[REPLICA] Failed sending client reply: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Starts a thread that processes commands from the queue sequentially.
+     * Uses BlockingQueue.take() to block until a command is available.
+     */
+    private void startCommandProcessor() {
+        new Thread(() -> {
+            System.out.println("[PROCESSOR] Command processor started");
+            while (true) {
+                try {
+                    // blocks until a command is available
+                    ClientCommand cmd = commandQueue.take();
+                    
+                    System.out.println("[PROCESSOR] Processing command: " + cmd.getRequestId());
+                    
+                    // Only leader proposes
+                    if (!isLeader(curRound.get())) {
+                        System.out.println("[PROCESSOR] Not leader, forwarding command to leader");
+                        sendTo(currentLeaderId(curRound.get()), CryptoUtils.serializeObject(cmd), 500);
+                        continue;
+                    }
+
+                    System.out.println("[PROCESSOR] Proposing command: " + cmd.getRequestId());
+                    String encodedCommand = ClientCommand.encodeClientCommand(
+                        cmd.getClientId(), 
+                        cmd.getRequestId(), 
+                        cmd.getCommand()
+                    );
+                    
+                    // This blocks until the full consensus round completes
+                    preparePhase(encodedCommand, 5000);
+                    
+                    System.out.println("[PROCESSOR] Consensus completed for: " + cmd.getRequestId());
+                } catch (InterruptedException e) {
+                    System.out.println("[PROCESSOR] Interrupted: " + e.getMessage());
+                    break;
+                } catch (Exception e) {
+                    System.err.println("[PROCESSOR] Error processing command: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            }
+        }, "CommandProcessor").start();
     }
 }

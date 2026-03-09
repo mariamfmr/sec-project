@@ -2,9 +2,14 @@ package pt.tecnico.depchain.crypto;
 
 import pt.tecnico.depchain.hotstuff.QuorumCertificate;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.security.*;
 import java.security.spec.*;
-import java.security.spec.ECGenParameterSpec;
+
 import javax.crypto.Mac;
 import javax.crypto.KeyAgreement;
 import javax.crypto.KeyGenerator;
@@ -91,5 +96,19 @@ public final class CryptoUtils {
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
+    }
+
+    public static byte[] serializeObject(Object o) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bos)) {
+            out.writeObject(o);
+        }
+        return bos.toByteArray();
+    }
+
+    public static Object deserialize(byte[] data, int len) throws IOException, ClassNotFoundException {
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data, 0, len))) {
+            return in.readObject();
+        }
     }
 }

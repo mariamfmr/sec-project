@@ -8,17 +8,12 @@ import java.util.HashMap;
 import java.util.Collections;
 
 import java.security.*;
-import java.security.spec.*;
-import java.security.cert.X509Certificate;
-import java.security.KeyStore;
-import java.security.PrivateKey;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.FileInputStream;
-import java.util.Base64;
 
 // TODO: Generate the public keys and MAC keys for all replicas at startup and distribute them
 
@@ -28,6 +23,8 @@ public final class Membership {
     private static final Map<String, AtomicLong> LAST_SEQS = new ConcurrentHashMap<>();
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> PORTS = new ConcurrentHashMap<>();
+    private static final Map<String, String> CLIENTHOSTS = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> CLIENTPORTS = new ConcurrentHashMap<>();
     // DH_MAC_KEYS[myId][peerId] = SHA-256(ECDH(myPriv, peerPub))
     private static final Map<String, Map<String, byte[]>> DH_MAC_KEYS = new ConcurrentHashMap<>();
 
@@ -58,6 +55,12 @@ public final class Membership {
         PORTS.put(id, port);
     }
 
+    public static void registerClient(String id, String host, int port) {
+        if (id == null) return;
+        CLIENTHOSTS.put(id, host);
+        CLIENTPORTS.put(id, port);
+    }
+
     public static void loadKeyStore(String keyStorePath, String keyStorePassword) throws Exception {
         KeyStore keyStore = KeyStore.getInstance("JKS");
         try (FileInputStream fis = new FileInputStream(keyStorePath)) {
@@ -80,7 +83,7 @@ public final class Membership {
         }
     }
 
-    public static void loadCsvFile(String path) throws Exception {
+    public static void loadCsvFile(String path, boolean isClient) throws Exception {
         try (BufferedReader br = new BufferedReader(new FileReader(path))) {
             String line;
             while ((line = br.readLine()) != null) {
@@ -91,7 +94,12 @@ public final class Membership {
                 String id = parts[0].trim();
                 String host = parts[1].trim();
                 int port = Integer.parseInt(parts[2].trim());
-                register(id, host, port);
+                if (isClient) {
+                    registerClient(id, host, port);
+                } else {
+                    register(id, host, port);
+                }
+                
             }
         }
     }
