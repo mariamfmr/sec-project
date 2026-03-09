@@ -6,7 +6,13 @@ import pt.tecnico.depchain.client.DepChainClient;
 import pt.tecnico.depchain.client.ClientCommand;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 import pt.tecnico.depchain.crypto.CryptoUtils;
+import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import pt.tecnico.depchain.membership.Membership;
+import threshsig.SigShare;
+
+import java.io.IOException;
+
+import java.io.IOException;
 
 import java.security.KeyPair;
 import java.security.PrivateKey;
@@ -180,9 +186,11 @@ public class HotStuffImpl {
             // Line 10: send voteMsg(prepare, m.node, ⊥) to leader(curView)
             MSG voteMsg = new MSG(PHASE_PREPARE_VOTE, msg.getNode(), null, msg.getViewNumber(), id);
             
-            // Sign the vote
-            byte[] signature = CryptoUtils.sign(MSG.serialize(voteMsg), privKey);
-            voteMsg.setPartialSignature(signature);
+            // Threshold-sign the canonical vote content (same bytes across all replicas)
+            SigShare sigShare = ThresholdCrypto.sign(
+                MSG.voteContentBytes(PHASE_PREPARE_VOTE, msg.getNode(), msg.getViewNumber()),
+                Membership.getThresholdKeyShare(id));
+            voteMsg.setPartialSignature(ThresholdCrypto.sigShareToBytes(sigShare));
             
             sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
             System.out.println("[REPLICA] Sent PREPARE_VOTE to leader");
@@ -212,9 +220,17 @@ public class HotStuffImpl {
         
         System.out.println("[LEADER] Got PREPARE quorum! Broadcasting PRE-COMMIT");
 
-        // Line 13: prepareQC ← QC(V)
-        QuorumCertificate qc = new QuorumCertificate(new HashSet<>(prepareVotes));
-        prepareQC = qc;
+            // Line 13: prepareQC ← QC(V) — combine threshold SigShares into one signature
+            byte[] voteContent = MSG.voteContentBytes(PHASE_PREPARE_VOTE, prepareVotes.get(0).getNode(), view);
+            SigShare[] shares = prepareVotes.stream()
+                .map(v -> {
+                    try { return ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()); }
+                    catch (IOException e) { throw new RuntimeException(e); }
+                })
+                .toArray(SigShare[]::new);
+            byte[] combined = ThresholdCrypto.combine(voteContent, shares, Membership.getThresholdGroupKey());
+            QuorumCertificate qc = new QuorumCertificate(PHASE_PREPARE_VOTE, prepareVotes.get(0).getNode(), view, combined);
+            prepareQC = qc;
 
         // Line 14: broadcast Msg(pre-commit, ⊥, prepareQC)
         MSG msg = new MSG(PHASE_PRECOMMIT, null, prepareQC, view, id);
@@ -249,9 +265,11 @@ public class HotStuffImpl {
         // Line 18: send voteMsg(pre-commit, m.justify.node, ⊥) to leader(curView)
         MSG voteMsg = new MSG(PHASE_PRECOMMIT_VOTE, msg.getJustification().getNode(), null, msg.getViewNumber(), id);
         
-        // Sign the vote
-        byte[] signature = CryptoUtils.sign(MSG.serialize(voteMsg), privKey);
-        voteMsg.setPartialSignature(signature);
+        // Threshold-sign the canonical vote content
+        SigShare sigShare = ThresholdCrypto.sign(
+            MSG.voteContentBytes(PHASE_PRECOMMIT_VOTE, msg.getJustification().getNode(), msg.getViewNumber()),
+            Membership.getThresholdKeyShare(id));
+        voteMsg.setPartialSignature(ThresholdCrypto.sigShareToBytes(sigShare));
         
         sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
     }
@@ -277,9 +295,17 @@ public class HotStuffImpl {
         
         System.out.println("[LEADER] Got PRE-COMMIT quorum! Broadcasting COMMIT");
 
-        // Line 21: precommitQC ← QC(V)
-        QuorumCertificate qc = new QuorumCertificate(new HashSet<>(precommitVotes));
-        precommitQC = qc;
+            // Line 21: precommitQC ← QC(V) — combine threshold SigShares
+            byte[] voteContent = MSG.voteContentBytes(PHASE_PRECOMMIT_VOTE, precommitVotes.get(0).getNode(), view);
+            SigShare[] shares = precommitVotes.stream()
+                .map(v -> {
+                    try { return ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()); }
+                    catch (IOException e) { throw new RuntimeException(e); }
+                })
+                .toArray(SigShare[]::new);
+            byte[] combined = ThresholdCrypto.combine(voteContent, shares, Membership.getThresholdGroupKey());
+            QuorumCertificate qc = new QuorumCertificate(PHASE_PRECOMMIT_VOTE, precommitVotes.get(0).getNode(), view, combined);
+            precommitQC = qc;
 
         // Line 22: broadcast Msg(commit, ⊥, precommitQC)
         MSG msg = new MSG(PHASE_COMMIT, null, precommitQC, view, id);
@@ -314,9 +340,11 @@ public class HotStuffImpl {
         // Line 26: send voteMsg(commit, m.justify.node, ⊥) to leader(curView)
         MSG voteMsg = new MSG(PHASE_COMMIT_VOTE, msg.getJustification().getNode(), null, msg.getViewNumber(), id);
         
-        // Sign the vote
-        byte[] signature = CryptoUtils.sign(MSG.serialize(voteMsg), privKey);
-        voteMsg.setPartialSignature(signature);
+        // Threshold-sign the canonical vote content
+        SigShare sigShare = ThresholdCrypto.sign(
+            MSG.voteContentBytes(PHASE_COMMIT_VOTE, msg.getJustification().getNode(), msg.getViewNumber()),
+            Membership.getThresholdKeyShare(id));
+        voteMsg.setPartialSignature(ThresholdCrypto.sigShareToBytes(sigShare));
         
         sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
     }
@@ -342,9 +370,17 @@ public class HotStuffImpl {
         
         System.out.println("[LEADER] Got COMMIT quorum! Broadcasting DECIDE");
 
-        // Line 29: commitQC ← QC(V)
-        QuorumCertificate qc = new QuorumCertificate(new HashSet<>(commitVotes));
-        commitQC = qc;
+            // Line 29: commitQC ← QC(V) — combine threshold SigShares
+            byte[] voteContent = MSG.voteContentBytes(PHASE_COMMIT_VOTE, commitVotes.get(0).getNode(), view);
+            SigShare[] shares = commitVotes.stream()
+                .map(v -> {
+                    try { return ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()); }
+                    catch (IOException e) { throw new RuntimeException(e); }
+                })
+                .toArray(SigShare[]::new);
+            byte[] combined = ThresholdCrypto.combine(voteContent, shares, Membership.getThresholdGroupKey());
+            QuorumCertificate qc = new QuorumCertificate(PHASE_COMMIT_VOTE, commitVotes.get(0).getNode(), view, combined);
+            commitQC = qc;
 
         // Line 30: broadcast Msg(decide, ⊥, commitQC)
         MSG msg = new MSG(PHASE_DECIDE, null, commitQC, view, id);
@@ -517,7 +553,16 @@ public class HotStuffImpl {
 
     private boolean matchingQC(QuorumCertificate qc, String type, int viewNumber) {
         if (qc == null || qc.getNode() == null) return false;
-        return qc.getViewNumber() == viewNumber && qc.getType().equals(type);
+        if (qc.getViewNumber() != viewNumber || !qc.getType().equals(type)) return false;
+
+        // Verify the combined threshold signature
+        try {
+            byte[] voteContent = MSG.voteContentBytes(qc.getType(), qc.getNode(), qc.getViewNumber());
+            return ThresholdCrypto.verify(voteContent, qc.getCombinedSignature(), Membership.getThresholdGroupKey());
+        } catch (Exception e) {
+            System.err.println("[REPLICA] QC signature verification failed: " + e.getMessage());
+            return false;
+        }
     }
 
     /**

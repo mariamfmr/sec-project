@@ -95,7 +95,7 @@ public class NetworkReliabilityTest {
         int recvPort = 9000;
 
         // Load the KeyStore
-        String keyStorePath = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+        String keyStorePath = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
         String keyStorePassword = "changeit"; 
         Membership.loadKeyStore(keyStorePath, keyStorePassword);
 

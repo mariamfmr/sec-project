@@ -47,6 +47,12 @@ public class HotStuffReplicaLauncher {
         // Build Diffie-Hellman MAC keys for all peers
         Membership.buildDHMacKeys(replicaId, privateKey);
 
+        // Load threshold signature keys
+        String groupKeyPath = KEYS_PATH + "/threshold_group.key";
+        Membership.loadThresholdGroupKey(groupKeyPath);
+        String shareKeyPath = KEYS_PATH + "/threshold_share_" + replicaId + ".key";
+        Membership.loadThresholdKeyShare(replicaId, shareKeyPath);
+
         // Create HotStuffImpl instance for this replica
         hotStuffInstance = new HotStuffImpl(replicaId, keyPair);
 
