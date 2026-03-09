@@ -10,10 +10,14 @@ import java.util.Collections;
 import java.security.*;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
+import pt.tecnico.depchain.crypto.ThresholdCrypto;
+import threshsig.GroupKey;
+import threshsig.KeyShare;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.FileInputStream;
+import java.io.IOException;
 
 // TODO: Generate the public keys and MAC keys for all replicas at startup and distribute them
 
@@ -27,6 +31,10 @@ public final class Membership {
     private static final Map<String, Integer> CLIENTPORTS = new ConcurrentHashMap<>();
     // DH_MAC_KEYS[myId][peerId] = SHA-256(ECDH(myPriv, peerPub))
     private static final Map<String, Map<String, byte[]>> DH_MAC_KEYS = new ConcurrentHashMap<>();
+
+    // Threshold RSA keys
+    private static GroupKey THRESHOLD_GROUP_KEY = null;
+    private static final Map<String, KeyShare> THRESHOLD_KEY_SHARES = new ConcurrentHashMap<>();
 
     private final String id;
     private final PublicKey pk;
@@ -219,5 +227,33 @@ public final class Membership {
         Map<String, byte[]> myKeys = DH_MAC_KEYS.get(myId);
         if (myKeys == null) return null;
         return myKeys.get(peerId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Threshold RSA key management
+    // -------------------------------------------------------------------------
+
+    /**
+     * Load the shared RSA group (public) key from disk.
+     */
+    public static void loadThresholdGroupKey(String path) throws IOException {
+        THRESHOLD_GROUP_KEY = ThresholdCrypto.loadGroupKey(path);
+    }
+
+    /**
+     * Load this replica's RSA private key share from disk.
+     */
+    public static void loadThresholdKeyShare(String replicaId, String path) throws IOException {
+        if (THRESHOLD_GROUP_KEY == null)
+            throw new IOException("loadThresholdGroupKey must be called before loadThresholdKeyShare");
+        THRESHOLD_KEY_SHARES.put(replicaId, ThresholdCrypto.loadKeyShare(path, THRESHOLD_GROUP_KEY));
+    }
+
+    public static GroupKey getThresholdGroupKey() {
+        return THRESHOLD_GROUP_KEY;
+    }
+
+    public static KeyShare getThresholdKeyShare(String replicaId) {
+        return THRESHOLD_KEY_SHARES.get(replicaId);
     }
 }

@@ -32,8 +32,9 @@ class HotStuffIntegrationTest {
 	// Paths mirror those used by HotStuffReplicaLauncher (relative to project
 	// root).
 	private static final String CSV_PATH = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-	private static final String KS_PATH = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+	private static final String KS_PATH = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
 	private static final String KS_PASS = "changeit";
+	private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
 
 	private static final String[] IDS = { "replica1", "replica2", "replica3", "replica4" };
 	private static final int[] PORTS = { 9001, 9002, 9003, 9004 };
@@ -59,6 +60,11 @@ class HotStuffIntegrationTest {
 		Membership.loadKeyStore(KS_PATH, KS_PASS);
 		for (String id : IDS) {
 			Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
+		}
+		// Load threshold signature keys
+		Membership.loadThresholdGroupKey(KEYS_PATH + "/threshold_group.key");
+		for (String id : IDS) {
+			Membership.loadThresholdKeyShare(id, KEYS_PATH + "/threshold_share_" + id + ".key");
 		}
 	}
 

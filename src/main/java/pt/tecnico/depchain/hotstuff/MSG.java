@@ -53,6 +53,15 @@ public class MSG implements Serializable {
         return justification;
     }
 
+    /**
+     * Canonical bytes representing a vote for (type, node, viewNumber) — excludes sender id.
+     * All replicas produce identical bytes for the same vote target, enabling threshold signing.
+     */
+    public static byte[] voteContentBytes(String type, Node node, int viewNumber) {
+        String content = type + "|" + viewNumber + "|" + (node != null ? node.getId() : "null");
+        return content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     public static byte[] serialize(MSG msg) throws IOException {
         try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
              ObjectOutputStream oos = new ObjectOutputStream(bos)) {

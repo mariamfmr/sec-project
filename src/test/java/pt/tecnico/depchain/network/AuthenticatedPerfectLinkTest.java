@@ -19,12 +19,12 @@ import java.util.concurrent.*;
 class AuthenticatedPerfectLinkTest {
 
     private static final String CSV  = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-    private static final String JKS  = "src/main/java/pt/tecnico/depchain/membership/truststore.jks";
+    private static final String JKS  = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
     private static final String PASS = "changeit";
 
     @BeforeAll
     static void setupMembership() throws Exception {
-        Membership.loadCsvFile(CSV);
+        Membership.loadCsvFile(CSV, false);
         Membership.loadKeyStore(JKS, PASS);
         for (String id : new String[]{"replica1", "replica2", "replica3", "replica4"}) {
             Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
