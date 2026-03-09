@@ -536,8 +536,34 @@ public class HotStuffImpl {
      * Check if a proposal is safe to vote for, based on the lockedQC.
      */
     private boolean safeNode(Node node, QuorumCertificate qc) {
-        if (lockedQC == null) return true;
-        return node.getParent() != null && node.getParent().equals(qc.getNode()) || qc.getViewNumber() > getLockedQCViewNumber();
+        if (lockedQC == null || lockedQC.getNode() == null) return true;
+        
+        // Check if node extends from (is descendant of) lockedQC.node
+        if (extendsFrom(node, lockedQC.getNode())) {
+            return true;
+        }
+        
+        // Or if the QC has a higher view number than lockedQC
+        return qc != null && qc.getViewNumber() > lockedQC.getViewNumber();
+    }
+    
+    /**
+     * Check if node extends from (is a descendant of) ancestor.
+     * Walk up the parent chain from node to see if we reach ancestor.
+     */
+    private boolean extendsFrom(Node node, Node ancestor) {
+        if (node == null) return false;
+        if (ancestor == null) return true; 
+        
+        Node current = node;
+        // Walk up the parent chain (limit 100)
+        for (int depth = 0; depth < 100 && current != null; depth++) {
+            if (current.equals(ancestor)) {
+                return true;
+            }
+            current = current.getParent();
+        }
+        return false;
     }
 
     private boolean matchingMsg(MSG msg, String type, int viewNumber) {
