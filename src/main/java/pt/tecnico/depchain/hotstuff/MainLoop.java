@@ -48,7 +48,7 @@ public class MainLoop implements Runnable {
 
                             if (obj instanceof ClientRequest) {
                                 hotStuff.onClientRequest((ClientRequest) obj);
-                            } else {
+                            } else { 
                                 // default path: HotStuff protocol message
                                 hotStuff.onReceive(data);
                             }

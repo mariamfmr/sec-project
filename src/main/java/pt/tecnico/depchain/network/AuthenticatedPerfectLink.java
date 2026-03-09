@@ -151,7 +151,7 @@ public final class AuthenticatedPerfectLink {
      *     the data message, which triggers a fresh ACK)
      */
     public Message aplReceive(DatagramSocket socket, String myId, PrivateKey mySk) throws Exception {
-        StubbornLink.Received received = pl.pDeliver(socket); // replay-checked
+        StubbornLink.Received received = pl.pDeliver(socket, myId); // replay-checked
         Message msg = received.msg();
 
             String senderId  = msg.getSenderId();

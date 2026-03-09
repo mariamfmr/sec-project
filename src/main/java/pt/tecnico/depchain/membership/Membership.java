@@ -40,15 +40,6 @@ public final class Membership {
         this.port = port;
     }
 
-    public static Membership getMember(String id) {
-        if (id == null) return null;
-        PublicKey pk = PUBLIC_KEYS.get(id);
-        String host = HOSTS.get(id);
-        Integer port = PORTS.get(id);
-        if (pk == null || host == null || port == null) return null;
-        return new Membership(id, pk, host, port);
-    }
-
     public static void register(String id, String host, int port) {
         if (id == null) return;
         HOSTS.put(id, host);
@@ -108,13 +99,22 @@ public final class Membership {
         return PRIVATE_KEYS.get(replicaId);
     }
 
-    public static boolean isReplay(String senderId, long seq) {
-        AtomicLong last = LAST_SEQS.computeIfAbsent(senderId, k -> new AtomicLong(0));
+    public static boolean isReplay(String receiverId, String senderId, long seq) {
+        String key = receiverId + "|" + senderId;
+        AtomicLong last = LAST_SEQS.computeIfAbsent(key, k -> new AtomicLong(0));
         long prev;
         do {
             prev = last.get();
-            if (seq <= prev) return true;
+            if (seq <= prev) {
+                System.err.println("[LAST_SEQS] REPLAY sender=" + senderId
+                        + " seq=" + seq + " watermark=" + prev
+                        + " thread=" + Thread.currentThread().getName());
+                return true;
+            }
         } while (!last.compareAndSet(prev, seq));
+        System.out.println("[LAST_SEQS] ACCEPT sender=" + senderId
+                + " seq=" + seq + " (prev=" + prev + ")"
+                + " thread=" + Thread.currentThread().getName());
         return false;
     }
     
@@ -145,11 +145,11 @@ public final class Membership {
     
     public static Integer getPort(String id) { return PORTS.get(id); }
 
-    public static Map<String, Integer> getMembersPorts() {
+    public static Map<String, Integer> getReplicaMembersPorts() {
         return new HashMap<>(PORTS);
     }
 
-    public static Map<String, String> getMembersHosts() {
+    public static Map<String, String> getReplicaMembersHosts() {
         return new HashMap<>(HOSTS);
     }
 
@@ -181,6 +181,31 @@ public final class Membership {
             byte[] secret = CryptoUtils.performECDH(myPrivKey, entry.getValue());
             myKeys.put(peerId, CryptoUtils.deriveSymmetricKey(secret));
             System.out.println("Derived DH MAC key for " + myId + " and " + peerId);
+        }
+    }
+
+    public static void buildDHClientKeys(String clientId, PrivateKey clientPrivKey) throws Exception {
+        System.out.println("Building DH MAC keys for client " + clientId);
+        Map<String, byte[]> clientKeys = DH_MAC_KEYS.computeIfAbsent(clientId, k -> new ConcurrentHashMap<>());
+
+        // Iterate only over replica public keys
+        for (Map.Entry<String, PublicKey> entry : PUBLIC_KEYS.entrySet()) {
+            String replicaId = entry.getKey();
+            System.out.println("Processing replica " + replicaId + " for client " + clientId);
+
+            // Skip client keys (only process replica keys)
+            if (!HOSTS.containsKey(replicaId)) {
+                continue; // Skip non-replica entries
+            }
+
+            PublicKey replicaPublicKey = entry.getValue();
+
+            // Generate DH MAC key for client-replica communication
+            byte[] secret = CryptoUtils.performECDH(clientPrivKey, replicaPublicKey);
+            byte[] derivedKey = CryptoUtils.deriveSymmetricKey(secret);
+            clientKeys.put(replicaId, derivedKey);
+
+            System.out.println("Derived DH MAC key for client " + clientId + " and replica " + replicaId);
         }
     }
 

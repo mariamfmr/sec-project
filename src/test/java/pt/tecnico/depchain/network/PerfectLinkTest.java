@@ -30,21 +30,21 @@ class PerfectLinkTest {
     @Test
     void isReplayReturnsFalseForFreshSeq() {
         String id = "pl-fresh-" + System.nanoTime();
-        assertFalse(Membership.isReplay(id, 1L), "First-seen seq must not be flagged as replay");
+        assertFalse(Membership.isReplay("test-receiver", id, 1L), "First-seen seq must not be flagged as replay");
     }
 
     @Test
     void isReplayReturnsTrueForRepeatedSeq() {
         String id = "pl-repeat-" + System.nanoTime();
-        assertFalse(Membership.isReplay(id, 5L), "First delivery of seq=5 must be accepted");
-        assertTrue(Membership.isReplay(id, 5L),  "Repeated seq=5 must be flagged as replay");
+        assertFalse(Membership.isReplay("test-receiver", id, 5L), "First delivery of seq=5 must be accepted");
+        assertTrue(Membership.isReplay("test-receiver", id, 5L),  "Repeated seq=5 must be flagged as replay");
     }
 
     @Test
     void isReplayReturnsTrueForOldSeq() {
         String id = "pl-old-" + System.nanoTime();
-        assertFalse(Membership.isReplay(id, 10L), "seq=10 must be accepted");
-        assertTrue(Membership.isReplay(id, 9L),   "seq=9 (older) must be flagged as replay");
+        assertFalse(Membership.isReplay("test-receiver", id, 10L), "seq=10 must be accepted");
+        assertTrue(Membership.isReplay("test-receiver", id, 9L),   "seq=9 (older) must be flagged as replay");
     }
 
     // -------------------------------------------------------------------------
@@ -75,12 +75,12 @@ class PerfectLinkTest {
             fll.flSend(clientSock, "localhost", serverPort, data);
 
             // First delivery must succeed
-            StubbornLink.Received first = pl.pDeliver(serverSock);
+            StubbornLink.Received first = pl.pDeliver(serverSock, "test-receiver");
             assertEquals(seq, first.msg().getSeq());
             assertEquals(senderId, first.msg().getSenderId());
 
             // Second delivery of the same seq must be rejected
-            assertThrows(SecurityException.class, () -> pl.pDeliver(serverSock),
+            assertThrows(SecurityException.class, () -> pl.pDeliver(serverSock, "test-receiver"),
                     "pDeliver must throw SecurityException for a replayed sequence number");
         }
     }

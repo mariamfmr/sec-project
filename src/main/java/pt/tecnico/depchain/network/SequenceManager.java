@@ -10,6 +10,9 @@ public final class SequenceManager {
 
     public static long next(String id) {
         AtomicLong counter = counters.computeIfAbsent(id, k -> new AtomicLong(0));
-        return counter.incrementAndGet();
+        long seq = counter.incrementAndGet();
+        System.out.println("[SEQ] " + id + " -> " + seq
+                + " thread=" + Thread.currentThread().getName());
+        return seq;
     }
 }

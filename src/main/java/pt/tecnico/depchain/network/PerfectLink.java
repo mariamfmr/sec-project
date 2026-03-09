@@ -54,11 +54,11 @@ public final class PerfectLink {
      *         to be fresh (not yet delivered from this sender).
      * @throws SecurityException if the message sequence number has already been seen.
      */
-    public StubbornLink.Received pDeliver(DatagramSocket sock) throws Exception {
+    public StubbornLink.Received pDeliver(DatagramSocket sock, String receiverId) throws Exception {
         StubbornLink.Received received = sl.stubbornReceive(sock);
         Message msg = received.msg();
 
-        if (Membership.isReplay(msg.getSenderId(), msg.getSeq())) {
+        if (Membership.isReplay(receiverId, msg.getSenderId(), msg.getSeq())) {
             throw new SecurityException("replay detected: sender=" + msg.getSenderId()
                     + " seq=" + msg.getSeq());
         }

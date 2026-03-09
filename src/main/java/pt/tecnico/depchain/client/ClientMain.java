@@ -5,28 +5,59 @@ import pt.tecnico.depchain.membership.Membership;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.util.Scanner;
 
 public class ClientMain {
+    private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
+    private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys/";
+
     public static void main(String[] args) throws Exception {
-        if (args.length < 3) {
-            System.err.println("Usage: ClientMain <clientId> <localPort> <command>");
+        if (args.length < 1) {
+            System.err.println("Usage: ClientMain <clientId>");
             return;
         }
 
         String clientId = args[0];
-        int localPort = Integer.parseInt(args[1]);
-        String command = args[2];
 
-        Membership.loadCsvFile("src/main/java/pt/tecnico/depchain/membership/clients.csv", true);
-        Membership.loadKeyStore("src/main/java/pt/tecnico/depchain/membership/client_truststore.jks", "changeit");
+        // Load membership and keys
+        Membership.loadCsvFile(MEMBERSHIP_PATH + "clients.csv", true);
+        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false);
+        Membership.loadKeyStore(KEYS_PATH + "client_truststore.jks", "changeit");
+        Membership.loadKeyStore(KEYS_PATH + "truststore.jks", "changeit");
 
         PrivateKey sk = Membership.getPrivateKey(clientId);
         PublicKey pk = Membership.getPublicKey(clientId);
         if (sk == null || pk == null) throw new IllegalStateException("Missing client keys for " + clientId);
 
-        try (DepChainClient c = new DepChainClient(clientId, new KeyPair(pk, sk), localPort)) {
-            String requestId = c.append(command, 15_000);
-            System.out.println("Request committed: " + requestId);
+        // Build DH MAC keys for client-replica communication
+        Membership.buildDHClientKeys(clientId, sk);
+
+        try (DepChainClient client = new DepChainClient(clientId, new KeyPair(pk, sk));
+             Scanner scanner = new Scanner(System.in)) {
+
+            System.out.println("Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
+
+            while (true) {
+                System.out.print("> ");
+                String command = scanner.nextLine().trim();
+
+                if (command.equalsIgnoreCase("exit")) {
+                    System.out.println("Exiting client...");
+                    break;
+                }
+
+                if (command.isEmpty()) {
+                    System.out.println("Command cannot be empty. Please try again.");
+                    continue;
+                }
+
+                try {
+                    String requestId = client.append(command, 15_000);
+                    System.out.println("Request committed: " + requestId);
+                } catch (Exception e) {
+                    System.err.println("Error sending command: " + e.getMessage());
+                }
+            }
         }
     }
 }
