@@ -228,7 +228,7 @@ class HotStuffIntegrationTest {
 	 *
 	 * Timing note: StubbornLink retries MAX_RETRIES (15) times per destination.
 	 * Using a 100 ms per-message timeout caps the wasted time on unreachable
-	 * replica4 to ≈ 15 × 100 ms × 4 phases = 6 s.
+	 * replica4 to ≈ 15 x 100 ms x 4 phases = 6 s.
 	 */
 	@Test
 	@Order(4)
