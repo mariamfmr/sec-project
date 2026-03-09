@@ -10,6 +10,7 @@ import java.security.PublicKey;
 public class HotStuffReplicaLauncher {
     private static HotStuffImpl hotStuffInstance;
     private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
+    private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership";
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
@@ -21,13 +22,17 @@ public class HotStuffReplicaLauncher {
         int port = Integer.parseInt(args[1]);
 
         // Load membership information
-        String csvFile = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
+        String csvFile = MEMBERSHIP_PATH + "/membership.csv";
         Membership.loadCsvFile(csvFile, false);
 
         // Load the KeyStore
         String keyStorePath = KEYS_PATH + "/truststore.jks";
         String keyStorePassword = "changeit"; 
         Membership.loadKeyStore(keyStorePath, keyStorePassword);
+
+        // Load the KeyStore for clients
+        String clientKeyStorePath = KEYS_PATH + "/client_truststore.jks";
+        Membership.loadKeyStore(clientKeyStorePath, keyStorePassword);
 
         // Retrieve private key and public key from the KeyStore
         PrivateKey privateKey = Membership.getPrivateKey(replicaId);
@@ -57,7 +62,7 @@ public class HotStuffReplicaLauncher {
         }));
 
         System.out.println("Replica " + replicaId + " started on port " + port);
-
+        /*
         if ("replica1".equals(replicaId) && hotStuffInstance.isLeader(hotStuffInstance.getCurRound().get())) {
             new Thread(() -> {
                 try {
@@ -70,8 +75,9 @@ public class HotStuffReplicaLauncher {
                 }
             }, "bootstrap-thread").start();
         }
+        */
     }
-    
+
     public static HotStuffImpl getHotStuffInstance() {
         return hotStuffInstance;
     }

@@ -10,6 +10,8 @@ import pt.tecnico.depchain.membership.Membership;
 
 import java.security.KeyPair;
 import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -48,7 +50,7 @@ public class HotStuffImpl {
 
     // Client requests
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
-    private final BlockingQueue<ClientCommand> commandQueue = new LinkedBlockingQueue<>();
+    private final BlockingQueue<ClientRequest> requestQueue = new LinkedBlockingQueue<>();
 
     // Store QCs for each phase
     private QuorumCertificate prepareQC;
@@ -62,10 +64,10 @@ public class HotStuffImpl {
         this.privKey = keyPair.getPrivate();
         this.keyPair = keyPair;
 
-        this.members = new ArrayList<>(Membership.getMembersPorts().keySet());
+        this.members = new ArrayList<>(Membership.getReplicaMembersPorts().keySet());
         Collections.sort(this.members);
-        this.ports = Membership.getMembersPorts();
-        this.hosts = Membership.getMembersHosts();
+        this.ports = Membership.getReplicaMembersPorts();
+        this.hosts = Membership.getReplicaMembersHosts();
         this.n = members.size();
         this.f = (n - 1) / 3;
 
@@ -544,8 +546,21 @@ public class HotStuffImpl {
         Integer port = ports.get(destId);
         if (host == null || port == null) return;
 
-        MSG deserializedMsg = MSG.deserialize(data);
-        System.out.println("\n(sendTo)Sending to " + destId + ": " + deserializedMsg);
+        // Attempt to determine the type of the serialized object for logging
+        try {
+            Object deserializedObj = CryptoUtils.deserialize(data, data.length);
+            if (deserializedObj instanceof MSG) {
+                System.out.println("\n(sendTo) Sending MSG to " + destId + ": " + deserializedObj);
+            } else if (deserializedObj instanceof ClientCommand) {
+                System.out.println("\n(sendTo) Sending ClientCommand to " + destId + ": " + deserializedObj);
+            } else {
+                System.out.println("\n(sendTo) Sending unknown object to " + destId);
+            }
+        } catch (Exception e) {
+            System.out.println("\n(sendTo) Unable to determine object type for logging.");
+        }
+
+        // Send the data using AuthenticatedPerfectLink
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
@@ -557,7 +572,7 @@ public class HotStuffImpl {
         if (req == null) return;
 
         // verify client signature
-        if (!DepChainClient.verifyClientRequest(req)) {
+        if (!verifyClientRequest(req)) {
             System.err.println("[REPLICA] Invalid client request signature from " + req.getClientId());
             return;
         }
@@ -567,10 +582,22 @@ public class HotStuffImpl {
             return;
         }
 
-        // Queue the command instead of proposing immediately
-        ClientCommand cmd = new ClientCommand(req.getClientId(), req.getRequestId(), req.getCommand());
-        commandQueue.offer(cmd);
-        System.out.println("Queued client command: " + req.getRequestId());
+        requestQueue.offer(req);
+        System.out.println("Queued client request: " + req.getRequestId());
+    }
+
+    public boolean verifyClientRequest(ClientRequest req) {
+        try {
+            PublicKey clientPk = Membership.getPublicKey(req.getClientId());
+            if (clientPk == null || req.getSignature() == null) return false;
+
+            Signature verifier = Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(clientPk);
+            verifier.update(req.signingBytes());
+            return verifier.verify(req.getSignature());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void sendClientReply(String clientId, String requestId, boolean executed) {
@@ -594,33 +621,33 @@ public class HotStuffImpl {
             while (true) {
                 try {
                     // blocks until a command is available
-                    ClientCommand cmd = commandQueue.take();
+                    ClientRequest req = requestQueue.take();
                     
-                    System.out.println("[PROCESSOR] Processing command: " + cmd.getRequestId());
+                    System.out.println("[PROCESSOR] Processing request: " + req.getRequestId());
                     
                     // Only leader proposes
                     if (!isLeader(curRound.get())) {
-                        System.out.println("[PROCESSOR] Not leader, forwarding command to leader");
-                        sendTo(currentLeaderId(curRound.get()), CryptoUtils.serializeObject(cmd), 500);
+                        System.out.println("[PROCESSOR] Not leader, forwarding request to leader");
+                        sendTo(currentLeaderId(curRound.get()), CryptoUtils.serializeObject(req), 500);
                         continue;
                     }
 
-                    System.out.println("[PROCESSOR] Proposing command: " + cmd.getRequestId());
+                    System.out.println("[PROCESSOR] Proposing command: " + req.getRequestId());
                     String encodedCommand = ClientCommand.encodeClientCommand(
-                        cmd.getClientId(), 
-                        cmd.getRequestId(), 
-                        cmd.getCommand()
+                        req.getClientId(), 
+                        req.getRequestId(), 
+                        req.getCommand()
                     );
                     
                     // This blocks until the full consensus round completes
                     preparePhase(encodedCommand, 5000);
                     
-                    System.out.println("[PROCESSOR] Consensus completed for: " + cmd.getRequestId());
+                    System.out.println("[PROCESSOR] Consensus completed for: " + req.getRequestId());
                 } catch (InterruptedException e) {
                     System.out.println("[PROCESSOR] Interrupted: " + e.getMessage());
                     break;
                 } catch (Exception e) {
-                    System.err.println("[PROCESSOR] Error processing command: " + e.getMessage());
+                    System.err.println("[PROCESSOR] Error processing request: " + e.getMessage());
                     e.printStackTrace();
                 }
             }

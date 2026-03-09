@@ -1,9 +1,11 @@
 package pt.tecnico.depchain.client;
 
+import java.io.Serializable;
+
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-public class ClientCommand {
+public class ClientCommand implements Serializable {
     final String clientId;
     final String requestId;
     final String command;
@@ -40,4 +42,13 @@ public class ClientCommand {
             return null;
         }
     }
+
+    @Override
+    public String toString() {
+        return "ClientCommand{" +
+                "clientId='" + clientId + '\'' +
+                ", requestId='" + requestId + '\'' +
+                ", command='" + command + '\'' +
+                '}';
+    } 
 }
