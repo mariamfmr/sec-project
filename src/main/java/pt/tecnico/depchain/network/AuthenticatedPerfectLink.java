@@ -4,7 +4,6 @@ import depchain.Message;
 import com.google.protobuf.ByteString;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
-import pt.tecnico.depchain.hotstuff.MSG;
 
 import java.net.DatagramSocket;
 import java.nio.charset.StandardCharsets;

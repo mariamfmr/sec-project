@@ -2,8 +2,6 @@ package pt.tecnico.depchain.hotstuff;
 
 import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
-import org.junit.jupiter.api.Disabled;
-
 import pt.tecnico.depchain.membership.Membership;
 
 import java.security.KeyPair;
@@ -129,6 +127,17 @@ class HotStuffIntegrationTest {
 		long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
 		while (System.currentTimeMillis() < deadline) {
 			if (replicas.stream().allMatch(r -> r.getLedger().size() >= expectedEntries))
+				return true;
+			Thread.sleep(200);
+		}
+		return false;
+	}
+
+	private static boolean awaitView(List<HotStuffImpl> replicas, int expectedView, int timeoutSeconds)
+			throws InterruptedException {
+		long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+		while (System.currentTimeMillis() < deadline) {
+			if (replicas.stream().allMatch(r -> r.getCurRound().get() >= expectedView))
 				return true;
 			Thread.sleep(200);
 		}
@@ -319,6 +328,10 @@ class HotStuffIntegrationTest {
 					"Committed command mismatch on replica " + r.getId() + " after the first request");
 		}
 
+		boolean movedToViewOne = awaitView(allReplicas, 1, 10);
+		assertTrue(movedToViewOne,
+				"All replicas should advance to view 1 after committing the first request before starting the next round");
+
 		// Kill one replica (e.g., replica4)
 		r4.shutdown();
 		MainLoop replica4Loop = activeLoops.get(3); // Assuming replica4 is the 4th in the list
@@ -330,7 +343,8 @@ class HotStuffIntegrationTest {
 		// Second client request
 		Thread secondRequestThread = new Thread(() -> {
 			try {
-				r1.preparePhase("SecondRequest", 6000);
+				// Keep per-send timeout short so retries to the crashed replica do not block the healthy quorum path.
+				r2.preparePhase("SecondRequest", 100);
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
