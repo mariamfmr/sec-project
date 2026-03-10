@@ -9,6 +9,10 @@ import java.util.concurrent.TimeUnit;
 import pt.tecnico.depchain.client.ClientRequest;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 
+/**
+ * MainLoop is responsible for handling incoming messages, 
+ * differentiating between client requests and protocol messages
+ */
 public class MainLoop implements Runnable {
     private final HotStuffImpl hotStuff;
     private final ExecutorService executorService;
@@ -45,7 +49,6 @@ public class MainLoop implements Runnable {
                             if (obj instanceof ClientRequest) {
                                 hotStuff.onClientRequest((ClientRequest)obj);
                             } else {
-                                // default path: HotStuff protocol message
                                 hotStuff.onReceive(data);
                             }
 
@@ -76,6 +79,8 @@ public class MainLoop implements Runnable {
         }
     }
 
+
+    // Attempts to deserialize a byte array into a valid object
     private Object tryDeserializeJavaObject(byte[] data) {
         try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data))) {
             return in.readObject();

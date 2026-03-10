@@ -114,7 +114,7 @@ class StubbornLinkTest {
         FairLossLink fll = new FairLossLink();
         StubbornLink sl = new StubbornLink(fll);
 
-        // Grab a free port then immediately release it — no server will listen there.
+        // Grab a free port then immediately release it: no server will listen there.
         int deadPort;
         try (DatagramSocket tmp = new DatagramSocket(0)) {
             deadPort = tmp.getLocalPort();

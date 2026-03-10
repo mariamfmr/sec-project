@@ -3,9 +3,8 @@ package pt.tecnico.depchain.hotstuff;
 import java.io.Serializable;
 
 /**
- * Node
- *  ├─ parent
- *  └─ command
+ * Node represents a block in the HotStuff protocol, containing a reference to its parent,
+ * a command, and a unique identifier.
  */
 public class Node implements Serializable {
     private final Node parent;
@@ -32,6 +31,7 @@ public class Node implements Serializable {
         }
     }
 
+    // Checks if this Node is equal to another Node based on their command and parent.
     public boolean equals(Node other) {
         if (other == null) return false;
         if (!this.command.equals(other.command)) return false;

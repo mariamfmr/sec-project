@@ -33,7 +33,7 @@ public class HotStuffImpl {
     private final int n;
     private final int f;
 
-    // Add phase constants
+    // Phase constants
     private static final String PHASE_PREPARE = "PREPARE";
     private static final String PHASE_PRECOMMIT = "PRECOMMIT";
     private static final String PHASE_COMMIT = "COMMIT";
@@ -53,10 +53,12 @@ public class HotStuffImpl {
     private volatile int expectedLeaderMessageView = 0;
     private volatile long expectedLeaderMessageSinceMs = System.currentTimeMillis();
 
-    private volatile boolean isActive = false;  // To control the lifecycle of the replica
+    // Control the lifecycle of the replicas
+    private volatile boolean isActive = false;  
     private volatile boolean running = true;
     private final AtomicInteger interruptToken = new AtomicInteger(0);
 
+    // Threads to handle commands and monitor timeouts
     private Thread commandProcessorThread;
     private Thread replicaPhaseTimeoutMonitorThread;
 
@@ -64,9 +66,11 @@ public class HotStuffImpl {
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
     private final BlockingQueue<ClientRequest> requestQueue = new LinkedBlockingQueue<>();
     private Map<Integer, String> storedProposals = new ConcurrentHashMap<>();  // View -> Proposal
-    // Guard: each view is decided at most once, regardless of which thread wins (direct call vs loopback)
+
+    // Each view is decided at most once
     private final Set<Integer> decidedViews = ConcurrentHashMap.newKeySet();
-    // Guard: only one preparePhase invocation per view, even when multiple NEW_VIEW messages arrive concurrently
+
+    // Only one preparePhase invocation per view
     private final Set<Integer> activeLeaderViews = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Set<MSG>> newViewVotes = new ConcurrentHashMap<>();
 
@@ -77,6 +81,11 @@ public class HotStuffImpl {
     private QuorumCertificate highQC;
     private QuorumCertificate lockedQC = null;
 
+    /**
+     * HotStuffImp is responsible for Algorithm 2 of the HotStuff consensus protocol.
+     * It manages the state of the replica, processes client commands, and handles 
+     * all protocol phases.
+     */
     public HotStuffImpl(String id, KeyPair keyPair) {
         this.id = id;
         this.privKey = keyPair.getPrivate();
@@ -97,6 +106,7 @@ public class HotStuffImpl {
         startReplicaPhaseTimeoutMonitor();
     }
 
+    // Updates the expected leader message type and view
     private void updateExpectedLeaderMessage(String messageType, int viewNumber) {
         expectedLeaderMessageType = messageType;
         expectedLeaderMessageView = viewNumber;
@@ -112,6 +122,8 @@ public class HotStuffImpl {
     public boolean isLeader(int view) { return id.equals(currentLeaderId(view)); }
 
     public String currentLeaderId(int view) { return members.get(view % n); }
+
+    public List<Node> getLedger() { return Collections.unmodifiableList(ledger); }
 
     /**
      * Line 2-6: Leader's prepare phase with timeout
@@ -138,8 +150,6 @@ public class HotStuffImpl {
                                    "] View 0: using existing highQC with viewNumber: " + highQC.getViewNumber());
             }
         }
-
-        // startTimeout(20000); // 20-second timeout
 
         // Line 5: createLeaf(highQC.node, client's command)
         Node curProposal = new Node(highQC.getNode(), command);
@@ -185,8 +195,8 @@ public class HotStuffImpl {
         }
 
         System.out.println("[REPLICA" + id + "] Storing proposal for view " + msg.getViewNumber() + ": " + command);
-        storedProposals.put(msg.getViewNumber(), command);     // Store proposal for potential later execution
-        blocksById.put(msg.getNode().getId(), msg.getNode());  // Store block for future QC lookups
+        storedProposals.put(msg.getViewNumber(), command);    
+        blocksById.put(msg.getNode().getId(), msg.getNode());
 
         // Line 9: if m.node extends from m.justify.node ∧ safeNode(m.node, m.justify)
         // Special case: for genesis (parent == null && justify.node == null), allow extension
@@ -206,7 +216,7 @@ public class HotStuffImpl {
             // Line 10: send voteMsg(prepare, m.node, ⊥) to leader(curView)
             MSG voteMsg = new MSG(PHASE_PREPARE_VOTE, msg.getNode(), null, msg.getViewNumber(), id);
 
-            // Threshold-sign the canonical vote content (same bytes across all replicas)
+            // Threshold-sign the canonical vote content
             SigShare sigShare =
                 ThresholdCrypto.sign(MSG.voteContentBytes(PHASE_PREPARE_VOTE, msg.getNode(), msg.getViewNumber()),
                                      Membership.getThresholdKeyShare(id));
@@ -241,7 +251,7 @@ public class HotStuffImpl {
 
         System.out.println("[LEADER" + id + "] Got PREPARE quorum! Broadcasting PRE-COMMIT");
 
-        // Line 13: prepareQC ← QC(V) — combine threshold SigShares into one signature
+        // Line 13: prepareQC ← QC(V): combine threshold SigShares into one signature
         byte[] voteContent = MSG.voteContentBytes(PHASE_PREPARE_VOTE, prepareVotes.get(0).getNode(), view);
         List<SigShare> shareList = new ArrayList<>();
         for (MSG v : prepareVotes) {
@@ -336,7 +346,7 @@ public class HotStuffImpl {
 
         System.out.println("[LEADER" + id + "] Got PRE-COMMIT quorum! Broadcasting COMMIT");
 
-        // Line 21: precommitQC ← QC(V) — combine threshold SigShares
+        // Line 21: precommitQC ← QC(V):  combine threshold SigShares
         byte[] voteContent = MSG.voteContentBytes(PHASE_PRECOMMIT_VOTE, precommitVotes.get(0).getNode(), view);
         List<SigShare> shareList = new ArrayList<>();
         for (MSG v : precommitVotes) {
@@ -432,7 +442,7 @@ public class HotStuffImpl {
 
         System.out.println("[LEADER" + id + "] Got COMMIT quorum! Broadcasting DECIDE");
 
-        // Line 29: commitQC ← QC(V) — combine threshold SigShares
+        // Line 29: commitQC ← QC(V): combine threshold SigShares
         byte[] voteContent = MSG.voteContentBytes(PHASE_COMMIT_VOTE, commitVotes.get(0).getNode(), view);
         List<SigShare> shareList = new ArrayList<>();
         for (MSG v : commitVotes) {
@@ -466,10 +476,9 @@ public class HotStuffImpl {
         MSG msg = new MSG(PHASE_DECIDE, null, commitQC, view, id);
         broadcast(MSG.serialize(msg), 500);
 
-        // Execute decide the same way every replica does — via handleDecide.
-        // This ensures the leader and replicas share a single execution path,
+        // Execute decide the same way every non-leader replica does
+        // Ensures the leader and replicas share a single execution path
         // and that ledger.add / nextViewOnSuccess happen before the loopback
-        // DECIDE message can arrive and race with curRound.
         handleDecide(msg);
     }
 
@@ -488,8 +497,8 @@ public class HotStuffImpl {
             return;
         }
 
-        // Prevent double-execution: both the direct call from decidePhase and the loopback UDP
-        // message through MainLoop may reach here concurrently for the same view.
+        // Prevent double-execution if both the call from decidePhase and the loopback UDP
+        // message reach here concurrently for the same view
         if (!decidedViews.add(msg.getViewNumber())) {
             System.out.println("[" + id + "] View " + msg.getViewNumber() + " already decided, skipping duplicate.");
             return;
@@ -527,7 +536,7 @@ public class HotStuffImpl {
     }
 
     /**
-     * Advances to the next view after a successful decide (resets timeout, does not double it).
+     * Advances to the next view after a successful decide.
      * Lines 35-36 Finally block: send Msg(new-view, ⊥, prepareQC) to leader(curView + 1)
      */
     private void nextViewOnSuccess() throws Exception {
@@ -537,7 +546,7 @@ public class HotStuffImpl {
 
         cleanupView(oldView, true);
 
-        // Reset (not double) timeout on a successful completion
+        // Reset timeout on a successful completion
         resetTimeout();
         System.out.println("[VIEW-CHANGE" + id + "] Successful decide, advancing from view " + oldView + " to view " +
                            newView);
@@ -580,24 +589,20 @@ public class HotStuffImpl {
     }
 
     /**
-     * Removes all per-view state accumulated during {@code view}.
+     * Removes all per-view state accumulated during view.
      * Called at the start of every view transition (both success and timeout).
      */
     private void cleanupView(int view, boolean committed) {
-        // Remove point-to-point messages from this view
         messages.keySet().removeIf(k -> k.contains("_" + view));
-        // Remove NEW_VIEW vote collection for this view
         newViewVotes.remove(view);
-        // Remove leader-guard entry for this view
         activeLeaderViews.remove(view);
         // Only discard the stored proposal when the value was committed. On a timeout the proposal
         // must be preserved so that the next leader can repropose it via the NEW_VIEW handler.
         if (committed) {
             storedProposals.remove(view);
         }
-        // NOTE: decidedViews is intentionally NOT cleared here. The UDP loopback DECIDE packet
-        // for view V can arrive after nextViewOnSuccess() advances curRound past V. If we removed V
-        // from decidedViews at that point, the duplicate DECIDE would pass the guard and double-commit.
+        // decidedViews is not cleared (UDP loopback DECIDE packet can arrive after
+        // nextViewOnSuccess() advances curRound past V) so we need to drop it
         System.out.println("[VIEW-CHANGE" + id + "] Cleaned up state for view " + view);
     }
 
@@ -622,10 +627,7 @@ public class HotStuffImpl {
         }
     }
 
-    /**
-     * Select the highest QC from NEW_VIEW votes to become the new highQC
-     * This ensures the leader of the next view has the most up-to-date QC
-     */
+    // Select the highest QC from NEW_VIEW votes to become the new highQC
     private void selectHighQCFromNewView(int targetView, Set<MSG> newViewVotes) {
         QuorumCertificate bestQC = null;
         int bestViewNum = -1;
@@ -649,6 +651,7 @@ public class HotStuffImpl {
         }
     }
 
+    // Handles incoming messages and routes them by type and view.
     public void onReceive(byte[] data) throws Exception {
         if (!running) {
             return;
@@ -712,7 +715,7 @@ public class HotStuffImpl {
                     }
                     break;
                 case PHASE_NEW_VIEW:
-                    if (matchingMsg(msg, PHASE_NEW_VIEW, msg.getViewNumber())) {  // Add matchingMsg check
+                    if (matchingMsg(msg, PHASE_NEW_VIEW, msg.getViewNumber())) { 
                         if (isLeader(msg.getViewNumber() + 1)) {
                             storeMessage(msg);
                             // Store NEW_VIEW message to collect QCs for highQC selection
@@ -723,7 +726,6 @@ public class HotStuffImpl {
                                 // Check if we have quorum of NEW_VIEW messages
                                 Set<MSG> votes = newViewVotes.getOrDefault(targetView, new HashSet<>());
                                 if (votes.size() >= n - f) {
-                                    // Atomic gate: only the first thread to add targetView proceeds.
                                     if (!activeLeaderViews.add(targetView)) {
                                         break;
                                     }
@@ -731,10 +733,6 @@ public class HotStuffImpl {
                                         // Select highQC from the NEW_VIEW quorum
                                         selectHighQCFromNewView(targetView, votes);
                                         // Repropose the uncommitted command from the timed-out view (if any).
-                                        // storedProposals[previousView] is non-null only when that view timed
-                                        // out AFTER a PREPARE was broadcast but before DECIDE. On a successful
-                                        // commit cleanupView(true) already cleared it, so this is null and the
-                                        // commandProcessorThread will supply the next client command instead.
                                         String reproposal = storedProposals.get(msg.getViewNumber());
                                         if (reproposal != null) {
                                             preparePhase(reproposal, 5000);
@@ -765,13 +763,13 @@ public class HotStuffImpl {
         }
     }
 
+
+    // Stores a message in the message map.
     private void storeMessage(MSG msg) {
         synchronized (messages) { messages.put(msg.getFrom() + "_" + msg.getType() + "_" + msg.getViewNumber(), msg); }
     }
 
-    /**
-     * Check if a proposal is safe to vote for, based on the lockedQC.
-     */
+    // Check if a proposal is safe to vote for, based on the lockedQC.
     private boolean safeNode(Node node, QuorumCertificate qc) {
         if (node == null) {
             System.err.println("[DEBUG" + id + "] safeNode: node is null. Rejecting.");
@@ -795,16 +793,13 @@ public class HotStuffImpl {
         return isSafe;
     }
 
-    /**
-     * Check if node extends from (is a descendant of) ancestor.
-     * Walk up the parent chain from node to see if we reach ancestor.
-     */
+    // Check if node extends from (is a descendant of) ancestor.
     private boolean extendsFrom(Node node, Node ancestor) {
         if (node == null) return false;
         if (ancestor == null) return true;
 
         Node current = node;
-        // Walk up the parent chain (limit 100)
+        // TODO hardcoded limit isn't a viable future solution
         for (int depth = 0; depth < 100 && current != null; depth++) {
             if (current.equals(ancestor)) {
                 return true;
@@ -814,15 +809,16 @@ public class HotStuffImpl {
         return false;
     }
 
+    // Checks if a message matches the expected type and view number.
     private boolean matchingMsg(MSG msg, String type, int viewNumber) {
         return msg.getType().equals(type) && msg.getViewNumber() == viewNumber;
     }
 
+    // Checks if a QC matches, expected type, view number and combined threshold signature
     private boolean matchingQC(QuorumCertificate qc, String type, int viewNumber) {
         if (qc == null || qc.getNode() == null) return false;
         if (qc.getViewNumber() != viewNumber || !qc.getType().equals(type)) return false;
 
-        // Verify the combined threshold signature
         try {
             byte[] voteContent = MSG.voteContentBytes(qc.getType(), qc.getNode(), qc.getViewNumber());
             return ThresholdCrypto.verify(voteContent, qc.getCombinedSignature(), Membership.getThresholdGroupKey());
@@ -832,10 +828,7 @@ public class HotStuffImpl {
         }
     }
 
-    /**
-     * Wait for quorum with timeout support for exponential backoff.
-     * Returns collected messages even if quorum not reached (timeout case).
-     */
+    // Wait for quorum with timeout support for exponential backoff.
     private List<MSG> waitForQuorum(String type, int viewNumber, long timeoutMs) {
         List<MSG> quorumMessages = Collections.synchronizedList(new ArrayList<>());
         long startTime = System.currentTimeMillis();
@@ -854,7 +847,7 @@ public class HotStuffImpl {
 
                         if (quorumMessages.size() >= n - f) {
                             System.out.println("[QUORUM" + id + "] Quorum reached for " + type);
-                            // Drain any additional messages already buffered (non-blocking) so the
+                            // Return any additional messages already buffered so the
                             // leader has extra candidates if one partial signature turns out invalid.
                             for (MSG extra : messages.values()) {
                                 if (matchingMsg(extra, type, viewNumber) && !quorumMessages.contains(extra)) {
@@ -881,12 +874,13 @@ public class HotStuffImpl {
             }
         }
 
-        // Timeout reached
+        // Returns collected messages even if quorum not reached in timeout case
         System.out.println("[TIMEOUT" + id + "] Timeout while waiting for " + type + " quorum for view " + viewNumber +
                            " (collected " + quorumMessages.size() + "/" + (n - f) + ")");
         return quorumMessages;
     }
 
+    // Checks if a leader message of the expected type and view number exists
     private boolean hasLeaderMessage(String type, int viewNumber) {
         String expectedLeader = currentLeaderId(viewNumber);
         synchronized (messages) {
@@ -899,6 +893,7 @@ public class HotStuffImpl {
         return false;
     }
 
+    // Broadcasts a message to all members of the replica group
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
         System.out.println("\n[LEADER" + id + "]Broadcasting to all members: \n" + deserializedMsg);
@@ -922,6 +917,7 @@ public class HotStuffImpl {
         }
     }
 
+    // Sends a message to a specific replica
     private void sendTo(String destId, byte[] data, int timeoutMs) throws Exception {
         if (!running) {
             return;
@@ -945,10 +941,11 @@ public class HotStuffImpl {
             System.out.println("\n(sendTo" + id + "] Unable to determine object type for logging.");
         }
 
-        // Send the data using AuthenticatedPerfectLink
+        // Send the data using APL
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
+    // Sends a message to a specific client
     private void sendToClient(String clientId, byte[] data, int timeoutMs) throws Exception {
         if (!running) {
             return;
@@ -962,8 +959,7 @@ public class HotStuffImpl {
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
-    public List<Node> getLedger() { return Collections.unmodifiableList(ledger); }
-
+    // Handles a client request by verifying and queuing it for processing
     public void onClientRequest(ClientRequest req) throws Exception {
         if (!running) {
             return;
@@ -986,6 +982,7 @@ public class HotStuffImpl {
         System.out.println("Queued client request: " + req.getRequestId());
     }
 
+    // Verifies the signature of a client request
     public boolean verifyClientRequest(ClientRequest req) {
         try {
             PublicKey clientPk = Membership.getPublicKey(req.getClientId());
@@ -1000,6 +997,7 @@ public class HotStuffImpl {
         }
     }
 
+    // Notifies client about the execution of their request
     private void sendClientReply(String clientId, String requestId, boolean executed) {
         try {
             System.out.println("Notifying client " + clientId + " about execution of request " + requestId);
@@ -1012,10 +1010,7 @@ public class HotStuffImpl {
         }
     }
 
-    /**
-     * Starts a thread that processes commands from the queue sequentially.
-     * Uses BlockingQueue.take() to block until a command is available.
-     */
+    // Starts a thread that processes commands from the queue sequentially.
     private void startCommandProcessor() {
         commandProcessorThread = new Thread(() -> {
             System.out.println("[PROCESSOR" + id + "] Command processor started");
@@ -1037,7 +1032,7 @@ public class HotStuffImpl {
                     String encodedCommand =
                         ClientCommand.encodeClientCommand(req.getClientId(), req.getRequestId(), req.getCommand());
 
-                    // This blocks until the full consensus round completes
+                    // blocks until the full consensus round completes
                     preparePhase(encodedCommand, 5000);
 
                     System.out.println("[PROCESSOR" + id + "] Consensus completed for: " + req.getRequestId());
@@ -1058,10 +1053,7 @@ public class HotStuffImpl {
         commandProcessorThread.start();
     }
 
-    /**
-     * Replica-side timeout monitor for leader messages.
-     * Implements: goto nextView interrupt if timeout occurs during wait in any phase.
-     */
+    // Replica-side timeout monitor for leader messages.
     private void startReplicaPhaseTimeoutMonitor() {
         replicaPhaseTimeoutMonitorThread = new Thread(() -> {
             System.out.println("[REPLICA-TIMEOUT" + id + "] Replica phase timeout monitor started");
@@ -1077,6 +1069,7 @@ public class HotStuffImpl {
                     long waitStartedAtSnapshot = expectedLeaderMessageSinceMs;
                     int expectedViewSnapshot = expectedLeaderMessageView;
 
+                    // goto nextView interrupt if timeout occurs during wait in any phase.
                     if (expectedViewSnapshot == viewSnapshot && !hasLeaderMessage(expectedTypeSnapshot, viewSnapshot) &&
                         System.currentTimeMillis() - waitStartedAtSnapshot >= currentTimeoutMs &&
                         !isLeader(curRound.get()) && curRound.get() == viewSnapshot &&
@@ -1108,14 +1101,13 @@ public class HotStuffImpl {
         replicaPhaseTimeoutMonitorThread.start();
     }
 
+    // Clears proposals for views older than the current view
     private void clearOldProposals(int currentView) {
         storedProposals.keySet().removeIf(view -> view < currentView - 1);
         System.out.println("[REPLICA" + id + "] Cleared proposals for views older than " + (currentView - 1));
     }
 
-    /**
-     * Completely stops replica background activity for crash simulation.
-     */
+    // Shuts down the replica by stopping all background threads and clearing state.
     public void shutdown() {
         running = false;
         isActive = false;

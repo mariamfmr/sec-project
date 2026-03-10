@@ -15,8 +15,6 @@ import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import threshsig.GroupKey;
 import threshsig.KeyShare;
 
-// TODO: Generate the public keys and MAC keys for all replicas at startup and distribute them
-
 public final class Membership {
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
     private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>();  // TODO

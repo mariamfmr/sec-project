@@ -4,19 +4,16 @@ import java.io.Serializable;
 import java.util.Set;
 
 /**
- * QC
- *  ├─ type        (which vote phase produced this QC)
- *  ├─ node        (the block the votes are for)
- *  ├─ viewNumber
- *  └─ combinedSignature  (one combined RSA threshold signature, or null for genesis)
+ * QuorumCertificate represents a proof of a quorum of votes in the HotStuff protocol,
+ * containing the vote phase, the associated block, the view number, and a combined signature.
  */
 public class QuorumCertificate implements Serializable {
     private final String type;
     private final Node node;
     private final int viewNumber;
-    private final byte[] combinedSignature;  // single combined RSA threshold sig
+    private final byte[] combinedSignature;  // threshold sig
 
-    /** Constructor for a QC built from a set of votes (used by the leader after combining). */
+    // Constructor for a QC built from a set of votes.
     public QuorumCertificate(String type, Node node, int viewNumber, byte[] combinedSignature) {
         this.type = type;
         this.node = node;
@@ -24,7 +21,7 @@ public class QuorumCertificate implements Serializable {
         this.combinedSignature = combinedSignature;
     }
 
-    /** Constructor for an empty genesis QC (no votes). */
+    // Constructor for an empty genesis QC (no votes).
     public QuorumCertificate(Set<MSG> ignored) {
         System.out.println("[QuorumCertificate] No votes provided, initializing empty QC.");
         this.type = null;
@@ -38,10 +35,6 @@ public class QuorumCertificate implements Serializable {
     public int getViewNumber() { return viewNumber; }
     public String getNodeId() { return node != null ? node.getId() : "null"; }
     public byte[] getCombinedSignature() { return combinedSignature; }
-
-    public boolean matchingQC(String type, int viewNumber) {
-        return this.type != null && this.type.equals(type) && this.viewNumber == viewNumber;
-    }
 
     @Override
     public String toString() {

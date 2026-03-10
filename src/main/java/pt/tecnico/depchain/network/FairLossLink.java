@@ -5,7 +5,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 
 /**
- * FairLossLink — bottom-most network layer.
+ * FairLossLink: bottom-most network layer.
  *
  * Provides raw UDP send/receive with no retries, no authentication, and no
  * de-duplication. All higher-level guarantees are added by the layers above.

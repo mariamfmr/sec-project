@@ -29,7 +29,7 @@ class AuthenticatedPerfectLinkTest {
     }
 
     // -------------------------------------------------------------------------
-    // Static helper tests — no Membership, no sockets
+    // Static helper tests: no Membership, no sockets
     // -------------------------------------------------------------------------
 
     @Test
@@ -162,8 +162,8 @@ class AuthenticatedPerfectLinkTest {
         long seq = 999_000_002L;
         Message valid = buildValidMsg(seq, "tamper-sig".getBytes());
 
-        // Use a signature produced by a freshly generated wrong key — valid DER,
-        // wrong signer — so CryptoUtils.verify returns false cleanly.
+        // Use a signature produced by a freshly generated wrong key: valid DER,
+        // wrong signer: so CryptoUtils.verify returns false cleanly.
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
         kpg.initialize(new ECGenParameterSpec("secp256r1"));
         byte[] payload = AuthenticatedPerfectLink.payloadBytes("replica1", seq, "tamper-sig".getBytes());
