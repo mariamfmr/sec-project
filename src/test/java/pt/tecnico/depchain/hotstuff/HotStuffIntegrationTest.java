@@ -320,9 +320,10 @@ class HotStuffIntegrationTest {
 		}
 
 		// Kill one replica (e.g., replica4)
+		r4.shutdown();
 		MainLoop replica4Loop = activeLoops.get(3); // Assuming replica4 is the 4th in the list
 		replica4Loop.stop();
-		System.out.println("REPLICA4 STOPPED to simulate failure after first request");
+		System.out.println("REPLICA4 CRASHED to simulate failure after first request");
 		replica4Loop.awaitTermination(3, TimeUnit.SECONDS);
 		activeLoops.remove(replica4Loop);
 

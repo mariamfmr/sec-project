@@ -63,6 +63,10 @@ public class HotStuffImpl {
     private volatile String expectedLeaderMessageType = PHASE_PREPARE;
 
     private volatile boolean isActive = false; // To control the lifecycle of the replica
+    private volatile boolean running = true;
+
+    private Thread commandProcessorThread;
+    private Thread replicaPhaseTimeoutMonitorThread;
 
     // Client requests
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
@@ -121,6 +125,9 @@ public class HotStuffImpl {
      * Line 2-6: Leader's prepare phase with timeout
      */
     public void preparePhase(String command, int timeoutMs) throws Exception {
+        if (!running) {
+            return;
+        }
         if (!isLeader(curRound.get())) return;
 
         int view = curRound.get();
@@ -512,6 +519,10 @@ public class HotStuffImpl {
     }
 
     public void onReceive(byte[] data) throws Exception {
+        if (!running) {
+            return;
+        }
+
         MSG msg = MSG.deserialize(data);
         String typ = msg.getType();
 
@@ -742,6 +753,10 @@ public class HotStuffImpl {
     }
 
     private void sendTo(String destId, byte[] data, int timeoutMs) throws Exception {
+        if (!running) {
+            return;
+        }
+
         String host = hosts.get(destId);
         Integer port = ports.get(destId);
         if (host == null || port == null) return;
@@ -765,6 +780,10 @@ public class HotStuffImpl {
     }
 
     private void sendToClient(String clientId, byte[] data, int timeoutMs) throws Exception {
+        if (!running) {
+            return;
+        }
+
         String host = clientHosts.get(clientId);
         Integer port = clientPorts.get(clientId);
         if (host == null || port == null) return;
@@ -778,6 +797,10 @@ public class HotStuffImpl {
     }
 
     public void onClientRequest(ClientRequest req) throws Exception {
+        if (!running) {
+            return;
+        }
+
         if (req == null) return;
 
         // verify client signature
@@ -826,9 +849,9 @@ public class HotStuffImpl {
      * Uses BlockingQueue.take() to block until a command is available.
      */
     private void startCommandProcessor() {
-        new Thread(() -> {
+        commandProcessorThread = new Thread(() -> {
             System.out.println("[PROCESSOR" + id + "] Command processor started");
-            while (true) {
+            while (running) {
                 try {
                     // blocks until a command is available
                     ClientRequest req = requestQueue.take();
@@ -854,14 +877,20 @@ public class HotStuffImpl {
                     
                     System.out.println("[PROCESSOR" + id + "] Consensus completed for: " + req.getRequestId());
                 } catch (InterruptedException e) {
-                    System.out.println("[PROCESSOR" + id + "] Interrupted: " + e.getMessage());
+                    if (running) {
+                        System.out.println("[PROCESSOR" + id + "] Interrupted: " + e.getMessage());
+                    }
                     break;
                 } catch (Exception e) {
-                    System.err.println("[PROCESSOR" + id + "] Error processing request: " + e.getMessage());
-                    e.printStackTrace();
+                    if (running) {
+                        System.err.println("[PROCESSOR" + id + "] Error processing request: " + e.getMessage());
+                        e.printStackTrace();
+                    }
                 }
             }
-        }, "CommandProcessor").start();
+        }, "CommandProcessor-" + id);
+        commandProcessorThread.setDaemon(true);
+        commandProcessorThread.start();
     }
 
     /**
@@ -869,9 +898,9 @@ public class HotStuffImpl {
      * Implements: goto nextView interrupt if timeout occurs during wait in any phase.
      */
     private void startReplicaPhaseTimeoutMonitor() {
-        new Thread(() -> {
+        replicaPhaseTimeoutMonitorThread = new Thread(() -> {
             System.out.println("[REPLICA-TIMEOUT" + id + "] Replica phase timeout monitor started");
-            while (true) {
+            while (running) {
                 try {
                     if (isLeader(curRound.get()) || !isActive) {
                         Thread.sleep(100);
@@ -891,17 +920,39 @@ public class HotStuffImpl {
                         nextView();
                     }
                 } catch (InterruptedException e) {
-                    System.out.println("[REPLICA-TIMEOUT" + id + "] Interrupted: " + e.getMessage());
+                    if (running) {
+                        System.out.println("[REPLICA-TIMEOUT" + id + "] Interrupted: " + e.getMessage());
+                    }
                     break;
                 } catch (Exception e) {
-                    System.err.println("[REPLICA-TIMEOUT" + id + "] Error: " + e.getMessage());
+                    if (running) {
+                        System.err.println("[REPLICA-TIMEOUT" + id + "] Error: " + e.getMessage());
+                    }
                 }
             }
-        }, "ReplicaPhaseTimeoutMonitor").start();
+        }, "ReplicaPhaseTimeoutMonitor-" + id);
+        replicaPhaseTimeoutMonitorThread.setDaemon(true);
+        replicaPhaseTimeoutMonitorThread.start();
     }
 
     private void clearOldProposals(int currentView) {
         storedProposals.keySet().removeIf(view -> view < currentView - 1);
         System.out.println("[REPLICA" + id + "] Cleared proposals for views older than " + (currentView - 1));
+    }
+
+    /**
+     * Completely stops replica background activity for crash simulation.
+     */
+    public void shutdown() {
+        running = false;
+        isActive = false;
+        requestQueue.clear();
+
+        if (commandProcessorThread != null) {
+            commandProcessorThread.interrupt();
+        }
+        if (replicaPhaseTimeoutMonitorThread != null) {
+            replicaPhaseTimeoutMonitorThread.interrupt();
+        }
     }
 }
