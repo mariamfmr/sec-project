@@ -116,9 +116,19 @@ class HotStuffIntegrationTest {
 	 */
 	private static boolean awaitCommit(List<HotStuffImpl> replicas, int timeoutSeconds)
 			throws InterruptedException {
+		return awaitLedgerSize(replicas, 1, timeoutSeconds);
+	}
+
+	/**
+	 * Polls all supplied replicas until every ledger has at least
+	 * {@code expectedEntries} committed entries, or {@code timeoutSeconds}
+	 * elapses.
+	 */
+	private static boolean awaitLedgerSize(List<HotStuffImpl> replicas, int expectedEntries, int timeoutSeconds)
+			throws InterruptedException {
 		long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
 		while (System.currentTimeMillis() < deadline) {
-			if (replicas.stream().allMatch(r -> !r.getLedger().isEmpty()))
+			if (replicas.stream().allMatch(r -> r.getLedger().size() >= expectedEntries))
 				return true;
 			Thread.sleep(200);
 		}
@@ -329,7 +339,7 @@ class HotStuffIntegrationTest {
 
 		// Wait for the second request to be committed
 		List<HotStuffImpl> remainingReplicas = List.of(r1, r2, r3); // Exclude replica4
-		boolean secondCommitted = awaitCommit(remainingReplicas, 30);
+		boolean secondCommitted = awaitLedgerSize(remainingReplicas, 2, 30);
 		assertTrue(secondCommitted, "Remaining 3 replicas should commit the second request");
 
 		for (HotStuffImpl r : remainingReplicas) {
