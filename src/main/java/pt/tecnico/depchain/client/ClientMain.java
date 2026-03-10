@@ -1,11 +1,10 @@
 package pt.tecnico.depchain.client;
 
-import pt.tecnico.depchain.membership.Membership;
-
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Scanner;
+import pt.tecnico.depchain.membership.Membership;
 
 public class ClientMain {
     private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
@@ -33,9 +32,8 @@ public class ClientMain {
         Membership.buildDHClientKeys(clientId, sk);
 
         try (DepChainClient client = new DepChainClient(clientId, new KeyPair(pk, sk));
-            Scanner scanner = new Scanner(System.in)) {
-
-            client.listenForReplies(); 
+             Scanner scanner = new Scanner(System.in)) {
+            client.listenForReplies();
 
             System.out.println("Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
 

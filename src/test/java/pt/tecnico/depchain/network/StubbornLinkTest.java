@@ -1,36 +1,34 @@
 package pt.tecnico.depchain.network;
 
-import depchain.Message;
-import com.google.protobuf.ByteString;
-
-import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.protobuf.ByteString;
+import depchain.Message;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import org.junit.jupiter.api.Test;
 
 class StubbornLinkTest {
-
     private static Message buildAck(long ackSeq) {
         return Message.newBuilder()
-                .setAck(true)
-                .setAckSeq(ackSeq)
-                .setSenderId("server")
-                .setMsg(ByteString.EMPTY)
-                .setMac(ByteString.EMPTY)
-                .setSignature(ByteString.EMPTY)
-                .build();
+            .setAck(true)
+            .setAckSeq(ackSeq)
+            .setSenderId("server")
+            .setMsg(ByteString.EMPTY)
+            .setMac(ByteString.EMPTY)
+            .setSignature(ByteString.EMPTY)
+            .build();
     }
 
     private static Message buildData(String content, long seq) {
         return Message.newBuilder()
-                .setAck(false)
-                .setSeq(seq)
-                .setMsg(ByteString.copyFromUtf8(content))
-                .setSenderId("client")
-                .setMac(ByteString.EMPTY)
-                .setSignature(ByteString.EMPTY)
-                .build();
+            .setAck(false)
+            .setSeq(seq)
+            .setMsg(ByteString.copyFromUtf8(content))
+            .setSenderId("client")
+            .setMac(ByteString.EMPTY)
+            .setSignature(ByteString.EMPTY)
+            .build();
     }
 
     /** Helper: receive one UDP datagram on {@code sock} and discard it. */
@@ -60,15 +58,17 @@ class StubbornLinkTest {
             int serverPort = serverSock.getLocalPort();
 
             Thread server = new Thread(() -> {
-                try { receiveAndAck(serverSock, seq); }
-                catch (Exception e) { throw new RuntimeException(e); }
+                try {
+                    receiveAndAck(serverSock, seq);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
             });
             server.setDaemon(true);
             server.start();
 
             try (DatagramSocket clientSock = new DatagramSocket()) {
-                Message ack = sl.stubbornSend(clientSock, "localhost", serverPort,
-                        buildData("hello", seq), seq, 1000);
+                Message ack = sl.stubbornSend(clientSock, "localhost", serverPort, buildData("hello", seq), seq, 1000);
                 assertNotNull(ack, "stubbornSend must return a non-null ACK on first attempt");
                 assertTrue(ack.getAck());
                 assertEquals(seq, ack.getAckSeq());
@@ -92,14 +92,16 @@ class StubbornLinkTest {
                 try {
                     for (int i = 0; i < dropsBeforeAck; i++) dropOne(serverSock);
                     receiveAndAck(serverSock, seq);
-                } catch (Exception e) { throw new RuntimeException(e); }
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
             });
             server.setDaemon(true);
             server.start();
 
             try (DatagramSocket clientSock = new DatagramSocket()) {
-                Message ack = sl.stubbornSend(clientSock, "localhost", serverPort,
-                        buildData("retry-me", seq), seq, 300);
+                Message ack =
+                    sl.stubbornSend(clientSock, "localhost", serverPort, buildData("retry-me", seq), seq, 300);
                 assertNotNull(ack, "stubbornSend must return ACK even after " + dropsBeforeAck + " dropped packets");
                 assertEquals(seq, ack.getAckSeq());
             }
@@ -120,8 +122,7 @@ class StubbornLinkTest {
 
         try (DatagramSocket clientSock = new DatagramSocket()) {
             // timeoutMs=50 → worst case 15 × 50 ms = 750 ms
-            Message ack = sl.stubbornSend(clientSock, "localhost", deadPort,
-                    buildData("lost", 99L), 99L, 50);
+            Message ack = sl.stubbornSend(clientSock, "localhost", deadPort, buildData("lost", 99L), 99L, 50);
             assertNull(ack, "stubbornSend must return null when all retries are exhausted");
         }
     }

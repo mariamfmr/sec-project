@@ -1,24 +1,22 @@
 package pt.tecnico.depchain.network;
 
-import depchain.Message;
-import com.google.protobuf.ByteString;
-
-import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.protobuf.ByteString;
+import depchain.Message;
 import java.net.DatagramSocket;
+import org.junit.jupiter.api.Test;
 
 class PerfectLinkTest {
-
     private static Message buildMsg(String senderId, long seq, String content) {
         return Message.newBuilder()
-                .setAck(false)
-                .setSeq(seq)
-                .setSenderId(senderId)
-                .setMsg(ByteString.copyFromUtf8(content))
-                .setMac(ByteString.EMPTY)
-                .setSignature(ByteString.EMPTY)
-                .build();
+            .setAck(false)
+            .setSeq(seq)
+            .setSenderId(senderId)
+            .setMsg(ByteString.copyFromUtf8(content))
+            .setMac(ByteString.EMPTY)
+            .setSignature(ByteString.EMPTY)
+            .build();
     }
 
     @Test
@@ -26,15 +24,13 @@ class PerfectLinkTest {
         String senderId = "pl-order-" + System.nanoTime();
 
         Message msg1 = buildMsg(senderId, 10L, "first");
-        Message msg2 = buildMsg(senderId, 5L,  "second");
+        Message msg2 = buildMsg(senderId, 5L, "second");
 
         FairLossLink fll = new FairLossLink();
-        StubbornLink sl  = new StubbornLink(fll);
-        PerfectLink  pl  = new PerfectLink(sl);
+        StubbornLink sl = new StubbornLink(fll);
+        PerfectLink pl = new PerfectLink(sl);
 
-        try (DatagramSocket serverSock = new DatagramSocket(0);
-             DatagramSocket clientSock = new DatagramSocket()) {
-
+        try (DatagramSocket serverSock = new DatagramSocket(0); DatagramSocket clientSock = new DatagramSocket()) {
             serverSock.setSoTimeout(3000);
             int serverPort = serverSock.getLocalPort();
 
@@ -56,12 +52,10 @@ class PerfectLinkTest {
         Message msg = buildMsg(senderId, 42L, "hello");
 
         FairLossLink fll = new FairLossLink();
-        StubbornLink sl  = new StubbornLink(fll);
-        PerfectLink  pl  = new PerfectLink(sl);
+        StubbornLink sl = new StubbornLink(fll);
+        PerfectLink pl = new PerfectLink(sl);
 
-        try (DatagramSocket serverSock = new DatagramSocket(0);
-             DatagramSocket clientSock = new DatagramSocket()) {
-
+        try (DatagramSocket serverSock = new DatagramSocket(0); DatagramSocket clientSock = new DatagramSocket()) {
             serverSock.setSoTimeout(3000);
             int serverPort = serverSock.getLocalPort();
 
@@ -75,8 +69,9 @@ class PerfectLinkTest {
 
             // Second delivery of the exact same (senderId, seq) must be rejected
             assertThrows(SecurityException.class,
-                    () -> pl.pDeliver(serverSock, "test-receiver"),
-                    "pDeliver must throw SecurityException for a duplicate (senderId, seq)");
+                         ()
+                             -> pl.pDeliver(serverSock, "test-receiver"),
+                         "pDeliver must throw SecurityException for a duplicate (senderId, seq)");
         }
     }
 }

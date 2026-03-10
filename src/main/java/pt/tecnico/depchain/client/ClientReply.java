@@ -10,7 +10,7 @@ public class ClientReply implements Serializable {
     private final String requestId;
     private final boolean executed;
     private final long view;
-    private byte[] signature; // signature over signingBytes()
+    private byte[] signature;  // signature over signingBytes()
 
     public ClientReply(String replicaId, String requestId, boolean executed, long view) {
         this.replicaId = replicaId;
@@ -33,11 +33,8 @@ public class ClientReply implements Serializable {
 
     @Override
     public String toString() {
-        return "ClientReply{" +
-            "replicaId='" + replicaId + '\'' +
-            ", requestId='" + requestId + '\'' +
-            ", executed=" + executed +
-            ", view=" + view +
-            '}';
+        return "ClientReply{"
+            + "replicaId='" + replicaId + '\'' + ", requestId='" + requestId + '\'' + ", executed=" + executed +
+            ", view=" + view + '}';
     }
 }

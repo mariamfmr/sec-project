@@ -1,11 +1,9 @@
 package pt.tecnico.depchain.hotstuff;
 
-import pt.tecnico.depchain.crypto.CryptoUtils;
-import pt.tecnico.depchain.membership.Membership;
-
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import pt.tecnico.depchain.membership.Membership;
 
 public class HotStuffReplicaLauncher {
     private static HotStuffImpl hotStuffInstance;
@@ -30,7 +28,7 @@ public class HotStuffReplicaLauncher {
 
         // Load the KeyStore
         String keyStorePath = KEYS_PATH + "/truststore.jks";
-        String keyStorePassword = "changeit"; 
+        String keyStorePassword = "changeit";
         Membership.loadKeyStore(keyStorePath, keyStorePassword);
 
         // Load the KeyStore for clients
@@ -87,7 +85,5 @@ public class HotStuffReplicaLauncher {
         */
     }
 
-    public static HotStuffImpl getHotStuffInstance() {
-        return hotStuffInstance;
-    }
+    public static HotStuffImpl getHotStuffInstance() { return hotStuffInstance; }
 }

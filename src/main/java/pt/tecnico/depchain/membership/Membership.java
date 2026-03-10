@@ -1,29 +1,25 @@
 package pt.tecnico.depchain.membership;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.FileReader;
+import java.io.IOException;
+import java.security.*;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.HashMap;
-import java.util.Collections;
-
-
-import java.security.*;
-
+import java.util.concurrent.ConcurrentHashMap;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import threshsig.GroupKey;
 import threshsig.KeyShare;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
-import java.io.FileInputStream;
-import java.io.IOException;
-
 // TODO: Generate the public keys and MAC keys for all replicas at startup and distribute them
 
 public final class Membership {
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
-    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>(); // TODO
+    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>();  // TODO
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> PORTS = new ConcurrentHashMap<>();
     private static final Map<String, String> CLIENTHOSTS = new ConcurrentHashMap<>();
@@ -34,18 +30,6 @@ public final class Membership {
     // Threshold RSA keys
     private static GroupKey THRESHOLD_GROUP_KEY = null;
     private static final Map<String, KeyShare> THRESHOLD_KEY_SHARES = new ConcurrentHashMap<>();
-
-    private final String id;
-    private final PublicKey pk;
-    private final String host;
-    private final int port;
-
-    private Membership(String id, PublicKey pk, String host, int port) {
-        this.id = id;
-        this.pk = pk;
-        this.host = host;
-        this.port = port;
-    }
 
     public static void register(String id, String host, int port) {
         if (id == null) return;
@@ -69,7 +53,7 @@ public final class Membership {
         for (String alias : Collections.list(keyStore.aliases())) {
             if (keyStore.isKeyEntry(alias)) {
                 // Load private key and public key
-                PrivateKey privateKey = (PrivateKey) keyStore.getKey(alias, keyStorePassword.toCharArray());
+                PrivateKey privateKey = (PrivateKey)keyStore.getKey(alias, keyStorePassword.toCharArray());
                 PublicKey publicKey = keyStore.getCertificate(alias).getPublicKey();
 
                 // Store keys in the maps
@@ -97,22 +81,15 @@ public final class Membership {
                 } else {
                     register(id, host, port);
                 }
-                
             }
         }
     }
 
-    public static PrivateKey getPrivateKey(String replicaId) {
-        return PRIVATE_KEYS.get(replicaId);
-    }
+    public static PrivateKey getPrivateKey(String replicaId) { return PRIVATE_KEYS.get(replicaId); }
 
-    public static Set<String> getPublicKeyIds() {
-        return PUBLIC_KEYS.keySet();
-    }
+    public static Set<String> getPublicKeyIds() { return PUBLIC_KEYS.keySet(); }
 
-    public static PublicKey getPublicKey(String id) {
-        return PUBLIC_KEYS.get(id);
-    }
+    public static PublicKey getPublicKey(String id) { return PUBLIC_KEYS.get(id); }
 
     public static String getId(String host, int port) {
         for (String id : HOSTS.keySet()) {
@@ -131,32 +108,24 @@ public final class Membership {
     public static KeyPair getKeyPair(String id) {
         PublicKey pk = PUBLIC_KEYS.get(id);
         if (pk == null) return null;
-        return new KeyPair(pk, null); // private key is not stored in Membership
+        return new KeyPair(pk, null);  // private key is not stored in Membership
     }
 
     public static String getHost(String id) { return HOSTS.get(id); }
 
     public static String getClientHost(String id) { return CLIENTHOSTS.get(id); }
-    
+
     public static Integer getPort(String id) { return PORTS.get(id); }
 
     public static Integer getClientPort(String id) { return CLIENTPORTS.get(id); }
 
-    public static Map<String, Integer> getReplicaMembersPorts() {
-        return new HashMap<>(PORTS);
-    }
+    public static Map<String, Integer> getReplicaMembersPorts() { return new HashMap<>(PORTS); }
 
-    public static Map<String, String> getReplicaMembersHosts() {
-        return new HashMap<>(HOSTS);
-    }
+    public static Map<String, String> getReplicaMembersHosts() { return new HashMap<>(HOSTS); }
 
-    public static Map<String, Integer> getClientMembersPorts() {
-        return new HashMap<>(CLIENTPORTS);
-    }
+    public static Map<String, Integer> getClientMembersPorts() { return new HashMap<>(CLIENTPORTS); }
 
-    public static Map<String, String> getClientMembersHosts() {
-        return new HashMap<>(CLIENTHOSTS);
-    }
+    public static Map<String, String> getClientMembersHosts() { return new HashMap<>(CLIENTHOSTS); }
 
     /**
      * Eagerly derives and caches symmetric MAC keys for all known peers via ECDH.
@@ -174,7 +143,7 @@ public final class Membership {
         for (Map.Entry<String, PublicKey> entry : PUBLIC_KEYS.entrySet()) {
             String peerId = entry.getKey();
             PublicKey peerPublicKey = entry.getValue();
-            
+
             // Generate DH MAC key for self
             if (peerId.equals(myId)) {
                 byte[] selfKey = CryptoUtils.deriveSymmetricKey(CryptoUtils.performECDH(myPrivKey, peerPublicKey));
@@ -200,7 +169,7 @@ public final class Membership {
 
             // Skip client keys (only process replica keys)
             if (!HOSTS.containsKey(replicaId)) {
-                continue; // Skip non-replica entries
+                continue;  // Skip non-replica entries
             }
 
             PublicKey replicaPublicKey = entry.getValue();
@@ -246,11 +215,7 @@ public final class Membership {
         THRESHOLD_KEY_SHARES.put(replicaId, ThresholdCrypto.loadKeyShare(path, THRESHOLD_GROUP_KEY));
     }
 
-    public static GroupKey getThresholdGroupKey() {
-        return THRESHOLD_GROUP_KEY;
-    }
+    public static GroupKey getThresholdGroupKey() { return THRESHOLD_GROUP_KEY; }
 
-    public static KeyShare getThresholdKeyShare(String replicaId) {
-        return THRESHOLD_KEY_SHARES.get(replicaId);
-    }
+    public static KeyShare getThresholdKeyShare(String replicaId) { return THRESHOLD_KEY_SHARES.get(replicaId); }
 }

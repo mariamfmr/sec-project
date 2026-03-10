@@ -1,7 +1,6 @@
 package pt.tecnico.depchain.network;
 
 import depchain.Message;
-
 import java.net.DatagramSocket;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,22 +23,19 @@ import java.util.concurrent.ConcurrentHashMap;
  *  - No creation: only messages that were actually sent are delivered.
  */
 public final class PerfectLink {
-
     private final StubbornLink sl;
     /** Tracks delivered (senderId|seq) pairs to suppress exact duplicates. */
     private final Set<String> seen = ConcurrentHashMap.newKeySet();
 
-    public PerfectLink(StubbornLink sl) {
-        this.sl = sl;
-    }
+    public PerfectLink(StubbornLink sl) { this.sl = sl; }
 
     /**
      * Send {@code msg} reliably by delegating to {@link StubbornLink#stubbornSend}.
      * Returns the raw (unverified) ACK from the peer, or {@code null} if all
      * retries were exhausted.
      */
-    public StubbornLink.Received pSend(DatagramSocket sock, String host, int port,
-                                        Message msg, long seq, int timeoutMs) throws Exception {
+    public StubbornLink.Received pSend(DatagramSocket sock, String host, int port, Message msg, long seq, int timeoutMs)
+        throws Exception {
         Message rawAck = sl.stubbornSend(sock, host, port, msg, seq, timeoutMs);
         if (rawAck == null) return null;
         // Wrap the raw ACK in a Received so APL can inspect srcAddr if needed
@@ -64,8 +60,7 @@ public final class PerfectLink {
         Message msg = received.msg();
         String key = msg.getSenderId() + "|" + msg.getSeq();
         if (!seen.add(key)) {
-            throw new SecurityException("duplicate message: sender=" + msg.getSenderId()
-                    + " seq=" + msg.getSeq());
+            throw new SecurityException("duplicate message: sender=" + msg.getSenderId() + " seq=" + msg.getSeq());
         }
         return received;
     }

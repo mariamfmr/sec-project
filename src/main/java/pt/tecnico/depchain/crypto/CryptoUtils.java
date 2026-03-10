@@ -1,7 +1,5 @@
 package pt.tecnico.depchain.crypto;
 
-import pt.tecnico.depchain.hotstuff.QuorumCertificate;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -9,13 +7,11 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.security.*;
 import java.security.spec.*;
-
-import javax.crypto.Mac;
 import javax.crypto.KeyAgreement;
 import javax.crypto.KeyGenerator;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import java.util.*;
 
 public final class CryptoUtils {
     private CryptoUtils() {}
@@ -77,18 +73,14 @@ public final class CryptoUtils {
         return kf.generatePublic(new X509EncodedKeySpec(encoded));
     }
 
-    public static byte[] publicKeyToBytes(PublicKey pk) {
-        return pk.getEncoded();
-    }
+    public static byte[] publicKeyToBytes(PublicKey pk) { return pk.getEncoded(); }
 
     public static byte[] hash(byte[] data) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         return digest.digest(data);
     }
 
-    public static int calculateQuorumSize(int n, int f) {
-        return 2 * f + 1;
-    }
+    public static int calculateQuorumSize(int n, int f) { return 2 * f + 1; }
 
     public static String bytesToHex(byte[] bytes) {
         StringBuilder sb = new StringBuilder();

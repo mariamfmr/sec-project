@@ -12,7 +12,7 @@ public class ClientRequest implements Serializable {
     private final String requestId;
     private final String command;
     private final long timestamp;
-    private byte[] signature; // signature over signingBytes()
+    private byte[] signature;  // signature over signingBytes()
 
     public ClientRequest(String clientId, String command) {
         this.clientId = clientId;
@@ -35,12 +35,10 @@ public class ClientRequest implements Serializable {
 
     @Override
     public String toString() {
-        return "ClientRequest{" +
-                "clientId='" + clientId + '\'' +
-                ", requestId='" + requestId + '\'' +
-                ", command='" + command + '\'' +
-                ", timestamp=" + timestamp +
-                ", signature=" + (signature == null ? "null" : Arrays.toString(Arrays.copyOf(signature, Math.min(8, signature.length)))) +
-                '}';
+        return "ClientRequest{"
+            + "clientId='" + clientId + '\'' + ", requestId='" + requestId + '\'' + ", command='" + command + '\'' +
+            ", timestamp=" + timestamp + ", signature=" +
+            (signature == null ? "null" : Arrays.toString(Arrays.copyOf(signature, Math.min(8, signature.length)))) +
+            '}';
     }
 }

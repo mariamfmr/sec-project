@@ -1,20 +1,18 @@
 package pt.tecnico.depchain.client;
 
 import depchain.Message;
-import pt.tecnico.depchain.crypto.CryptoUtils;
-import pt.tecnico.depchain.membership.Membership;
-import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
+import java.io.Closeable;
 import java.net.DatagramSocket;
-
 import java.security.KeyPair;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.util.HashMap;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
-
-import java.io.Closeable;
+import pt.tecnico.depchain.crypto.CryptoUtils;
+import pt.tecnico.depchain.membership.Membership;
+import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 
 public class DepChainClient implements Closeable {
     private final String clientId;
@@ -31,7 +29,7 @@ public class DepChainClient implements Closeable {
         this.apl = AuthenticatedPerfectLink.createDefault();
 
         // Randomly select one replica
-        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false); // Load replicas info
+        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false);  // Load replicas info
         List<String> replicas = Membership.getReplicaMembersHosts().keySet().stream().toList();
         Random random = new Random();
         String selectedReplica = replicas.get(random.nextInt(replicas.size()));
@@ -39,9 +37,9 @@ public class DepChainClient implements Closeable {
         this.selectedReplicaHost = Membership.getHost(selectedReplica);
         this.selectedReplicaPort = Membership.getPort(selectedReplica);
 
-        System.out.println("[CLIENT] Connected to replica: " + selectedReplica + " (" + selectedReplicaHost + ":" + selectedReplicaPort + ")");
+        System.out.println("[CLIENT] Connected to replica: " + selectedReplica + " (" + selectedReplicaHost + ":" +
+                           selectedReplicaPort + ")");
     }
-
 
     public void listenForReplies() {
         new Thread(() -> {
@@ -50,7 +48,7 @@ public class DepChainClient implements Closeable {
                     // Use aplReceive to receive messages
                     Message msg = apl.aplReceive(socket, clientId, keyPair.getPrivate());
                     byte[] data = msg.getMsg().toByteArray();
-                    ClientReply reply = (ClientReply) CryptoUtils.deserialize(data, data.length);
+                    ClientReply reply = (ClientReply)CryptoUtils.deserialize(data, data.length);
                     System.out.println("[CLIENT] Received reply: " + reply);
 
                     System.out.print("> ");
@@ -68,13 +66,13 @@ public class DepChainClient implements Closeable {
         byte[] payload = CryptoUtils.serializeObject(req);
 
         // Send the request to the selected replica using APL
-        AuthenticatedPerfectLink.sendWithAck(selectedReplicaHost, selectedReplicaPort, payload, clientId, keyPair.getPrivate(), (int) timeoutMs);
+        AuthenticatedPerfectLink.sendWithAck(selectedReplicaHost, selectedReplicaPort, payload, clientId,
+                                             keyPair.getPrivate(), (int)timeoutMs);
 
         System.out.println("[CLIENT] Request sent to replica: " + selectedReplicaHost + ":" + selectedReplicaPort);
         return req.getRequestId();
     }
 
     @Override
-    public void close() {
-    }
+    public void close() {}
 }

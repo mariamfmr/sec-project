@@ -1,6 +1,5 @@
 package pt.tecnico.depchain.network;
 
-import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.net.DatagramPacket;
@@ -8,9 +7,9 @@ import java.net.DatagramSocket;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
 
 class FairLossLinkTest {
-
     @Test
     void sendAndReceiveLoopback() throws Exception {
         FairLossLink fll = new FairLossLink();
@@ -44,9 +43,7 @@ class FairLossLinkTest {
         FairLossLink fll = new FairLossLink();
         byte[] payload = "port-check".getBytes();
 
-        try (DatagramSocket serverSock = new DatagramSocket(0);
-             DatagramSocket clientSock = new DatagramSocket(0)) {
-
+        try (DatagramSocket serverSock = new DatagramSocket(0); DatagramSocket clientSock = new DatagramSocket(0)) {
             int serverPort = serverSock.getLocalPort();
             int clientPort = clientSock.getLocalPort();
             serverSock.setSoTimeout(3000);
@@ -62,8 +59,7 @@ class FairLossLinkTest {
             DatagramPacket received = fll.flReceive(serverSock);
             sender.get(3, TimeUnit.SECONDS);
 
-            assertEquals(clientPort, received.getPort(),
-                    "Packet must carry the sender's source port");
+            assertEquals(clientPort, received.getPort(), "Packet must carry the sender's source port");
         }
     }
 }

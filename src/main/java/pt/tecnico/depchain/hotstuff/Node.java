@@ -18,17 +18,11 @@ public class Node implements Serializable {
         this.id = generateId();
     }
 
-    public Node getParent() {
-        return parent;
-    }
+    public Node getParent() { return parent; }
 
-    public String getCommand() {
-        return command;
-    }
+    public String getCommand() { return command; }
 
-    public String getId() {
-        return id;
-    }
+    public String getId() { return id; }
 
     private String generateId() {
         if (parent == null) {

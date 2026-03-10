@@ -14,7 +14,7 @@ public class QuorumCertificate implements Serializable {
     private final String type;
     private final Node node;
     private final int viewNumber;
-    private final byte[] combinedSignature; // single combined RSA threshold sig
+    private final byte[] combinedSignature;  // single combined RSA threshold sig
 
     /** Constructor for a QC built from a set of votes (used by the leader after combining). */
     public QuorumCertificate(String type, Node node, int viewNumber, byte[] combinedSignature) {
@@ -53,11 +53,8 @@ public class QuorumCertificate implements Serializable {
             }
             sigHex = sb + "... (" + combinedSignature.length + " bytes)";
         }
-        return "QuorumCertificate{" +
-                "type='" + type + '\'' +
-                ", nodeId='" + getNodeId() + '\'' +
-                ", viewNumber=" + viewNumber +
-                ", combinedSignature=" + sigHex +
-                '}';
+        return "QuorumCertificate{"
+            + "type='" + type + '\'' + ", nodeId='" + getNodeId() + '\'' + ", viewNumber=" + viewNumber +
+            ", combinedSignature=" + sigHex + '}';
     }
 }

@@ -1,7 +1,6 @@
 package pt.tecnico.depchain.network;
 
 import depchain.Message;
-
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -20,15 +19,12 @@ import java.util.Arrays;
  *    every correct recipient eventually delivers it.
  */
 public final class StubbornLink {
-
     /** Maximum number of send attempts before giving up. */
     static final int MAX_RETRIES = 15;
 
     private final FairLossLink fll;
 
-    public StubbornLink(FairLossLink fll) {
-        this.fll = fll;
-    }
+    public StubbornLink(FairLossLink fll) { this.fll = fll; }
 
     /**
      * Send {@code msg} repeatedly until an ACK message is received whose
@@ -43,8 +39,8 @@ public final class StubbornLink {
      * @param timeoutMs      per-attempt receive timeout in milliseconds
      * @return the raw (unverified) ACK {@link Message}, or {@code null} if all retries failed
      */
-    public Message stubbornSend(DatagramSocket sock, String host, int port,
-                                 Message msg, long expectedAckSeq, int timeoutMs) throws Exception {
+    public Message stubbornSend(DatagramSocket sock, String host, int port, Message msg, long expectedAckSeq,
+                                int timeoutMs) throws Exception {
         byte[] data = msg.toByteArray();
         sock.setSoTimeout(timeoutMs);
 
@@ -56,13 +52,13 @@ public final class StubbornLink {
                 Message reply = Message.parseFrom(raw);
 
                 if (reply.getAck() && reply.getAckSeq() == expectedAckSeq) {
-                    return reply; // unverified — APL layer checks auth
+                    return reply;  // unverified — APL layer checks auth
                 }
             } catch (java.net.SocketTimeoutException ste) {
                 // timeout — retry
             }
         }
-        return null; // all retries exhausted
+        return null;  // all retries exhausted
     }
 
     /**

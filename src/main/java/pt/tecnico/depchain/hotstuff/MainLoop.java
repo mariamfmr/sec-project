@@ -1,21 +1,20 @@
 package pt.tecnico.depchain.hotstuff;
 
-import pt.tecnico.depchain.client.ClientRequest;
-import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
-
 import java.io.ByteArrayInputStream;
 import java.io.ObjectInputStream;
 import java.net.DatagramSocket;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import pt.tecnico.depchain.client.ClientRequest;
+import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 
 public class MainLoop implements Runnable {
     private final HotStuffImpl hotStuff;
     private final ExecutorService executorService;
     private final int listenPort;
     private volatile boolean running;
-    private DatagramSocket socket; 
+    private DatagramSocket socket;
 
     public MainLoop(HotStuffImpl hotStuff, int listenPort) {
         this.hotStuff = hotStuff;
@@ -24,9 +23,7 @@ public class MainLoop implements Runnable {
         this.running = true;
     }
 
-    public HotStuffImpl getHotStuff() {
-        return hotStuff;
-    }
+    public HotStuffImpl getHotStuff() { return hotStuff; }
 
     @Override
     public void run() {
@@ -36,19 +33,18 @@ public class MainLoop implements Runnable {
 
             while (running) {
                 try {
-                    final byte[] data = AuthenticatedPerfectLink.receiveAndAck(
-                        socket,
-                        hotStuff.getId(),
-                        hotStuff.getPrivateKey()
-                    ).getMsg().toByteArray();
+                    final byte[] data =
+                        AuthenticatedPerfectLink.receiveAndAck(socket, hotStuff.getId(), hotStuff.getPrivateKey())
+                            .getMsg()
+                            .toByteArray();
 
                     executorService.submit(() -> {
                         try {
                             Object obj = tryDeserializeJavaObject(data);
 
                             if (obj instanceof ClientRequest) {
-                                hotStuff.onClientRequest((ClientRequest) obj);
-                            } else { 
+                                hotStuff.onClientRequest((ClientRequest)obj);
+                            } else {
                                 // default path: HotStuff protocol message
                                 hotStuff.onReceive(data);
                             }
@@ -91,7 +87,7 @@ public class MainLoop implements Runnable {
     public void stop() {
         this.running = false;
         if (socket != null && !socket.isClosed()) {
-            socket.close(); // Close the socket to unblock receive()
+            socket.close();  // Close the socket to unblock receive()
         }
         executorService.shutdownNow();
     }

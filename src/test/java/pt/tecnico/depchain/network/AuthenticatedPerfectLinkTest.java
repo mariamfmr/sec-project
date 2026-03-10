@@ -1,33 +1,29 @@
 package pt.tecnico.depchain.network;
 
-import depchain.Message;
-import com.google.protobuf.ByteString;
-
-import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-import pt.tecnico.depchain.crypto.CryptoUtils;
-import pt.tecnico.depchain.membership.Membership;
-
-
+import com.google.protobuf.ByteString;
+import depchain.Message;
 import java.net.DatagramSocket;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Arrays;
 import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import pt.tecnico.depchain.crypto.CryptoUtils;
+import pt.tecnico.depchain.membership.Membership;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class AuthenticatedPerfectLinkTest {
-
-    private static final String CSV  = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-    private static final String JKS  = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
+    private static final String CSV = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
+    private static final String JKS = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
     private static final String PASS = "changeit";
 
     @BeforeAll
     static void setupMembership() throws Exception {
         Membership.loadCsvFile(CSV, false);
         Membership.loadKeyStore(JKS, PASS);
-        for (String id : new String[]{"replica1", "replica2", "replica3", "replica4"}) {
+        for (String id : new String[] {"replica1", "replica2", "replica3", "replica4"}) {
             Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
         }
     }
@@ -77,14 +73,13 @@ class AuthenticatedPerfectLinkTest {
         String senderId = "tester";
         long seq = 1L;
 
-        Message msg = AuthenticatedPerfectLink.buildAuthenticatedMessage(
-                content, seq, senderId, kp.getPrivate(), hmacKey);
+        Message msg =
+            AuthenticatedPerfectLink.buildAuthenticatedMessage(content, seq, senderId, kp.getPrivate(), hmacKey);
 
         byte[] payload = AuthenticatedPerfectLink.payloadBytes(senderId, seq, content);
-        assertTrue(Arrays.equals(CryptoUtils.hmac(payload, hmacKey), msg.getMac().toByteArray()),
-                "HMAC must verify");
+        assertTrue(Arrays.equals(CryptoUtils.hmac(payload, hmacKey), msg.getMac().toByteArray()), "HMAC must verify");
         assertTrue(CryptoUtils.verify(payload, msg.getSignature().toByteArray(), kp.getPublic()),
-                "ECDSA signature must verify");
+                   "ECDSA signature must verify");
         assertArrayEquals(content, msg.getMsg().toByteArray());
         assertEquals(seq, msg.getSeq());
         assertEquals(senderId, msg.getSenderId());
@@ -100,10 +95,9 @@ class AuthenticatedPerfectLinkTest {
      * when myId="replica2").
      */
     private static Message buildValidMsg(long seq, byte[] content) throws Exception {
-        PrivateKey sk1  = Membership.getPrivateKey("replica1");
-        byte[] dhKey    = Membership.getDHMacKey("replica2", "replica1");
-        return AuthenticatedPerfectLink.buildAuthenticatedMessage(
-                content, seq, "replica1", sk1, dhKey);
+        PrivateKey sk1 = Membership.getPrivateKey("replica1");
+        byte[] dhKey = Membership.getDHMacKey("replica2", "replica1");
+        return AuthenticatedPerfectLink.buildAuthenticatedMessage(content, seq, "replica1", sk1, dhKey);
     }
 
     private static void sendToPort(int port, Message msg) throws Exception {
@@ -120,12 +114,13 @@ class AuthenticatedPerfectLinkTest {
     @Order(4)
     void aplReceiveRejectsUnknownSender() throws Exception {
         Message malicious = Message.newBuilder()
-                .setAck(false).setSeq(1L)
-                .setSenderId("completely-unknown")
-                .setMsg(ByteString.copyFromUtf8("evil"))
-                .setMac(ByteString.EMPTY)
-                .setSignature(ByteString.EMPTY)
-                .build();
+                                .setAck(false)
+                                .setSeq(1L)
+                                .setSenderId("completely-unknown")
+                                .setMsg(ByteString.copyFromUtf8("evil"))
+                                .setMac(ByteString.EMPTY)
+                                .setSignature(ByteString.EMPTY)
+                                .build();
 
         AuthenticatedPerfectLink apl = AuthenticatedPerfectLink.createDefault();
         PrivateKey sk2 = Membership.getPrivateKey("replica2");
@@ -133,9 +128,9 @@ class AuthenticatedPerfectLinkTest {
         try (DatagramSocket sock = new DatagramSocket(0)) {
             sock.setSoTimeout(3000);
             sendToPort(sock.getLocalPort(), malicious);
-            assertThrows(SecurityException.class,
-                    () -> apl.aplReceive(sock, "replica2", sk2),
-                    "aplReceive must reject messages from unknown senders");
+            assertThrows(
+                SecurityException.class,
+                () -> apl.aplReceive(sock, "replica2", sk2), "aplReceive must reject messages from unknown senders");
         }
     }
 
@@ -155,9 +150,9 @@ class AuthenticatedPerfectLinkTest {
         try (DatagramSocket sock = new DatagramSocket(0)) {
             sock.setSoTimeout(3000);
             sendToPort(sock.getLocalPort(), tampered);
-            assertThrows(SecurityException.class,
-                    () -> apl.aplReceive(sock, "replica2", sk2),
-                    "aplReceive must reject a message with a tampered MAC");
+            assertThrows(
+                SecurityException.class,
+                () -> apl.aplReceive(sock, "replica2", sk2), "aplReceive must reject a message with a tampered MAC");
         }
     }
 
@@ -171,7 +166,7 @@ class AuthenticatedPerfectLinkTest {
         // wrong signer — so CryptoUtils.verify returns false cleanly.
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
         kpg.initialize(new ECGenParameterSpec("secp256r1"));
-        byte[] payload  = AuthenticatedPerfectLink.payloadBytes("replica1", seq, "tamper-sig".getBytes());
+        byte[] payload = AuthenticatedPerfectLink.payloadBytes("replica1", seq, "tamper-sig".getBytes());
         byte[] wrongSig = CryptoUtils.sign(payload, kpg.generateKeyPair().getPrivate());
         Message tampered = valid.toBuilder().setSignature(ByteString.copyFrom(wrongSig)).build();
 
@@ -181,9 +176,9 @@ class AuthenticatedPerfectLinkTest {
         try (DatagramSocket sock = new DatagramSocket(0)) {
             sock.setSoTimeout(3000);
             sendToPort(sock.getLocalPort(), tampered);
-            assertThrows(SecurityException.class,
-                    () -> apl.aplReceive(sock, "replica2", sk2),
-                    "aplReceive must reject a message with a bad signature");
+            assertThrows(
+                SecurityException.class,
+                () -> apl.aplReceive(sock, "replica2", sk2), "aplReceive must reject a message with a bad signature");
         }
     }
 
@@ -218,7 +213,7 @@ class AuthenticatedPerfectLinkTest {
                 }
             });
 
-            Thread.sleep(150); // let server block on receive
+            Thread.sleep(150);  // let server block on receive
 
             // Client sends from replica2 → replica1 (ephemeral port)
             boolean acked = clientApl.aplSend("localhost", serverPort, content, "replica2", sk2, 2000);

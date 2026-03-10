@@ -1,15 +1,14 @@
 package pt.tecnico.depchain.crypto;
 
-import threshsig.Dealer;
-import threshsig.GroupKey;
-import threshsig.KeyShare;
-import threshsig.SigShare;
-
 import java.io.*;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
+import threshsig.Dealer;
+import threshsig.GroupKey;
+import threshsig.KeyShare;
+import threshsig.SigShare;
 
 /**
  * Utility class for Shoup threshold RSA signatures.
@@ -23,7 +22,6 @@ import java.math.BigInteger;
  * can run its proof-of-knowledge check (CHECKVERIFIER) on each share.
  */
 public final class ThresholdCrypto {
-
     private static final int RSA_BIT_LENGTH = 1024;
 
     private ThresholdCrypto() {}
@@ -87,7 +85,7 @@ public final class ThresholdCrypto {
         try {
             Field gvField = KeyShare.class.getDeclaredField("groupVerifier");
             gvField.setAccessible(true);
-            BigInteger groupVerifier = (BigInteger) gvField.get(ks);
+            BigInteger groupVerifier = (BigInteger)gvField.get(ks);
             try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(path))) {
                 dos.writeInt(ks.getId());
                 writeBigInt(dos, ks.getSecret());
@@ -121,9 +119,7 @@ public final class ThresholdCrypto {
     /**
      * Produce a partial signature (SigShare) for the given message bytes.
      */
-    public static SigShare sign(byte[] message, KeyShare share) {
-        return share.sign(message);
-    }
+    public static SigShare sign(byte[] message, KeyShare share) { return share.sign(message); }
 
     /**
      * Validate k SigShares and pack them into a byte[] for QC storage.
@@ -131,9 +127,8 @@ public final class ThresholdCrypto {
      * Throws if the shares are invalid or insufficient.
      */
     public static byte[] combine(byte[] message, SigShare[] shares, GroupKey groupKey) throws Exception {
-        boolean ok = SigShare.verify(message, shares,
-                groupKey.getK(), groupKey.getL(),
-                groupKey.getModulus(), groupKey.getExponent());
+        boolean ok = SigShare.verify(message, shares, groupKey.getK(), groupKey.getL(), groupKey.getModulus(),
+                                     groupKey.getExponent());
         if (!ok) throw new Exception("SigShare verification failed: one or more shares are invalid");
         return packShares(shares);
     }
@@ -179,9 +174,8 @@ public final class ThresholdCrypto {
     public static boolean verify(byte[] message, byte[] packedShares, GroupKey groupKey) {
         try {
             SigShare[] shares = unpackShares(packedShares);
-            return SigShare.verify(message, shares,
-                    groupKey.getK(), groupKey.getL(),
-                    groupKey.getModulus(), groupKey.getExponent());
+            return SigShare.verify(message, shares, groupKey.getK(), groupKey.getL(), groupKey.getModulus(),
+                                   groupKey.getExponent());
         } catch (Exception e) {
             return false;
         }
@@ -200,18 +194,18 @@ public final class ThresholdCrypto {
             verField.setAccessible(true);
             Object ver = verField.get(share);
             Class<?> verClass = ver.getClass();
-            Method mZ  = verClass.getMethod("getZ");          
+            Method mZ = verClass.getMethod("getZ");
             mZ.setAccessible(true);
-            Method mC  = verClass.getMethod("getC");         
+            Method mC = verClass.getMethod("getC");
             mC.setAccessible(true);
             Method mSV = verClass.getMethod("getShareVerifier");
             mSV.setAccessible(true);
             Method mGV = verClass.getMethod("getGroupVerifier");
             mGV.setAccessible(true);
-            BigInteger z  = (BigInteger) mZ.invoke(ver);
-            BigInteger c  = (BigInteger) mC.invoke(ver);
-            BigInteger sv = (BigInteger) mSV.invoke(ver);
-            BigInteger gv = (BigInteger) mGV.invoke(ver);
+            BigInteger z = (BigInteger)mZ.invoke(ver);
+            BigInteger c = (BigInteger)mC.invoke(ver);
+            BigInteger sv = (BigInteger)mSV.invoke(ver);
+            BigInteger gv = (BigInteger)mGV.invoke(ver);
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             DataOutputStream dos = new DataOutputStream(baos);
             dos.writeInt(share.getId());
@@ -228,12 +222,12 @@ public final class ThresholdCrypto {
 
     public static SigShare sigShareFromBytes(byte[] bytes) throws IOException {
         DataInputStream dis = new DataInputStream(new ByteArrayInputStream(bytes));
-        int id         = dis.readInt();
+        int id = dis.readInt();
         BigInteger sig = readBigInt(dis);
-        BigInteger z   = readBigInt(dis);
-        BigInteger c   = readBigInt(dis);
-        BigInteger sv  = readBigInt(dis);
-        BigInteger gv  = readBigInt(dis);
+        BigInteger z = readBigInt(dis);
+        BigInteger c = readBigInt(dis);
+        BigInteger sv = readBigInt(dis);
+        BigInteger gv = readBigInt(dis);
         try {
             // threshsig.Verifier is package-private; construct via reflection
             Class<?> verClass = Class.forName("threshsig.Verifier");
@@ -243,9 +237,12 @@ public final class ThresholdCrypto {
             // SigShare 3-param ctor: SigShare(int, BigInteger, Verifier)
             Constructor<?> ssCtor = null;
             for (Constructor<?> ctor : SigShare.class.getDeclaredConstructors()) {
-                if (ctor.getParameterCount() == 3) { ssCtor = ctor; break; }
+                if (ctor.getParameterCount() == 3) {
+                    ssCtor = ctor;
+                    break;
+                }
             }
-            return (SigShare) ssCtor.newInstance(id, sig, ver);
+            return (SigShare)ssCtor.newInstance(id, sig, ver);
         } catch (ReflectiveOperationException e) {
             throw new IOException("Cannot reconstruct SigShare via reflection", e);
         }
