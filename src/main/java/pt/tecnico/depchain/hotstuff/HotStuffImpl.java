@@ -535,6 +535,7 @@ public class HotStuffImpl {
         
         // Send NEW_VIEW message to leader of next view
         sendNewViewMessage();
+        }
     }
 
     /**
