@@ -154,7 +154,6 @@ public class HotStuffImpl {
                 System.out.println("[LEADER" + id + "] View 0: using existing highQC with viewNumber: " + highQC.getViewNumber());
             }
         }
-        // For view > 0: highQC was already selected from the NEW_VIEW quorum in onReceive before this call
 
         // startTimeout(20000); // 20-second timeout
 
@@ -558,6 +557,33 @@ public class HotStuffImpl {
         }
     }
 
+    /**
+     * Select the highest QC from NEW_VIEW votes to become the new highQC
+     * This ensures the leader of the next view has the most up-to-date QC
+     */
+    private void selectHighQCFromNewView(int targetView, Set<MSG> newViewVotes) {
+        QuorumCertificate bestQC = null;
+        int bestViewNum = -1;
+        
+        for (MSG vote : newViewVotes) {
+            QuorumCertificate qc = vote.getJustification();
+            if (qc != null && (bestQC == null || qc.getViewNumber() > bestViewNum)) {
+                bestQC = qc;
+                bestViewNum = qc.getViewNumber();
+            }
+        }
+        
+        if (bestQC != null) {
+            highQC = bestQC;
+            System.out.println("[LEADER" + id + "] Selected highQC from NEW_VIEW votes for view " + targetView + 
+                             " with viewNumber: " + bestQC.getViewNumber());
+        } else {
+            // Fallback to empty QC if no valid QCs found
+            highQC = new QuorumCertificate(null);
+            System.out.println("[LEADER" + id + "] No valid QCs in NEW_VIEW votes, using empty highQC");
+        }
+    }
+
     public void onReceive(byte[] data) throws Exception {
         if (!running) {
             return;
@@ -623,16 +649,27 @@ public class HotStuffImpl {
                     if (matchingMsg(msg, PHASE_NEW_VIEW, msg.getViewNumber())) { // Add matchingMsg check
                         if (isLeader(msg.getViewNumber() + 1)) {
                             storeMessage(msg);
-                            if (msg.getViewNumber() + 1 == curRound.get()) {
-                                try {
-                                    preparePhase(storedProposals.get(msg.getViewNumber()), 5000);
-                                    clearOldProposals(msg.getViewNumber() + 1);
-                                } catch (Exception e) {
-                                    System.out.println("[LEADER" + id + "] Error during prepare phase: " + e.getMessage());
+                            // Store NEW_VIEW message to collect QCs for highQC selection
+                            int targetView = msg.getViewNumber() + 1;
+                            newViewVotes.computeIfAbsent(targetView, k -> ConcurrentHashMap.newKeySet()).add(msg);
+                            
+                            if (targetView == curRound.get()) {
+                                // Check if we have quorum of NEW_VIEW messages
+                                Set<MSG> votes = newViewVotes.getOrDefault(targetView, new HashSet<>());
+                                if (votes.size() >= n - f) {
+                                    try {
+                                        // Select highQC from the NEW_VIEW quorum
+                                        selectHighQCFromNewView(targetView, votes);
+                                        preparePhase(storedProposals.get(msg.getViewNumber()), 5000);
+                                        clearOldProposals(targetView);
+                                    } catch (Exception e) {
+                                        System.out.println("[LEADER" + id + "] Error during prepare phase: " + e.getMessage());
+                                    }
+                                } else {
+                                    System.out.println("[LEADER" + id + "] Waiting for quorum of NEW_VIEW messages. Have " + votes.size() + "/" + (n - f));
                                 }
                             } else {
-                                System.out.println("[LEADER" + id + "] Queued NEW_VIEW for view " + 
-                                            (msg.getViewNumber() + 1));
+                                System.out.println("[LEADER" + id + "] Queued NEW_VIEW for view " + targetView);
                             }
                         }
                     } else {
@@ -700,12 +737,6 @@ public class HotStuffImpl {
         return msg.getType().equals(type) && msg.getViewNumber() == viewNumber;
     }
 
-    /**
-     * Get the view number of the locked QC, or 0 if no locked QC.
-     */
-    private int getLockedQCViewNumber() {
-        return lockedQC != null ? lockedQC.getViewNumber() : 0;
-    }
 
     private boolean matchingQC(QuorumCertificate qc, String type, int viewNumber) {
         if (qc == null || qc.getNode() == null) return false;
