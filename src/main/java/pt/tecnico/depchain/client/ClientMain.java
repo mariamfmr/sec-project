@@ -33,7 +33,9 @@ public class ClientMain {
         Membership.buildDHClientKeys(clientId, sk);
 
         try (DepChainClient client = new DepChainClient(clientId, new KeyPair(pk, sk));
-             Scanner scanner = new Scanner(System.in)) {
+            Scanner scanner = new Scanner(System.in)) {
+
+            client.listenForReplies(); 
 
             System.out.println("Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
 

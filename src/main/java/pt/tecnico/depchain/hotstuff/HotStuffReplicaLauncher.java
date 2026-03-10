@@ -25,6 +25,9 @@ public class HotStuffReplicaLauncher {
         String csvFile = MEMBERSHIP_PATH + "/membership.csv";
         Membership.loadCsvFile(csvFile, false);
 
+        String clientsCsvFile = MEMBERSHIP_PATH + "/clients.csv";
+        Membership.loadCsvFile(clientsCsvFile, true);
+
         // Load the KeyStore
         String keyStorePath = KEYS_PATH + "/truststore.jks";
         String keyStorePassword = "changeit"; 

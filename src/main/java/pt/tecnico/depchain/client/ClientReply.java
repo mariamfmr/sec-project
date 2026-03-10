@@ -30,4 +30,14 @@ public class ClientReply implements Serializable {
     public long getView() { return view; }
     public byte[] getSignature() { return signature; }
     public void setSignature(byte[] signature) { this.signature = signature; }
+
+    @Override
+    public String toString() {
+        return "ClientReply{" +
+            "replicaId='" + replicaId + '\'' +
+            ", requestId='" + requestId + '\'' +
+            ", executed=" + executed +
+            ", view=" + view +
+            '}';
+    }
 }

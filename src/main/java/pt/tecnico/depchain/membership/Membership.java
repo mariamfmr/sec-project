@@ -140,6 +140,11 @@ public final class Membership {
                 return id;
             }
         }
+        for (String id : CLIENTHOSTS.keySet()) {
+            if (CLIENTHOSTS.get(id).equals(host) && CLIENTPORTS.get(id) == port) {
+                return id;
+            }
+        }
         return null;
     }
 
@@ -163,6 +168,14 @@ public final class Membership {
 
     public static Map<String, String> getReplicaMembersHosts() {
         return new HashMap<>(HOSTS);
+    }
+
+    public static Map<String, Integer> getClientMembersPorts() {
+        return new HashMap<>(CLIENTPORTS);
+    }
+
+    public static Map<String, String> getClientMembersHosts() {
+        return new HashMap<>(CLIENTHOSTS);
     }
 
     /**

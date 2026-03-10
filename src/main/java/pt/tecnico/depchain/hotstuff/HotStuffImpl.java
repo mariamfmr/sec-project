@@ -39,6 +39,8 @@ public class HotStuffImpl {
     private final List<String> members;
     private final Map<String, String> hosts;
     private final Map<String, Integer> ports;
+    private final Map<String, String> clientHosts;
+    private final Map<String, Integer> clientPorts;
     private final int n;
     private final int f;
 
@@ -53,8 +55,8 @@ public class HotStuffImpl {
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
 
     // Timeout management with exponential backoff
-    private long currentTimeoutMs = 80; // Initial timeout: 2 seconds
-    private static final long MIN_TIMEOUT_MS = 80; // 2 seconds
+    private long currentTimeoutMs = 2000; // Initial timeout: 2 seconds
+    private static final long MIN_TIMEOUT_MS = 2000; // 2 seconds
     private static final long MAX_TIMEOUT_MS = 60000; // 60 seconds max
 
     // Replica-side "wait for leader message" tracking
@@ -83,6 +85,8 @@ public class HotStuffImpl {
         Collections.sort(this.members);
         this.ports = Membership.getReplicaMembersPorts();
         this.hosts = Membership.getReplicaMembersHosts();
+        this.clientHosts = Membership.getClientMembersHosts();
+        this.clientPorts = Membership.getClientMembersPorts();
         this.n = members.size();
         this.f = (n - 1) / 3;
 
@@ -438,6 +442,7 @@ public class HotStuffImpl {
 
         // Notify client
         String committed = msg.getJustification().getNode().getCommand();
+        System.out.println("[REPLICA] Committed command: " + committed);
         ClientCommand d = ClientCommand.decodeClientCommand(committed);
         if (d != null) {
             sendClientReply(d.getClientId(), d.getRequestId(), true);
@@ -739,6 +744,15 @@ public class HotStuffImpl {
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
+    private void sendToClient(String clientId, byte[] data, int timeoutMs) throws Exception {
+        String host = clientHosts.get(clientId);
+        Integer port = clientPorts.get(clientId);
+        if (host == null || port == null) return;
+
+        System.out.println("\n(sendToClient) Sending data to client " + clientId);
+        AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
+    }
+
     public List<Node> getLedger() { 
         return Collections.unmodifiableList(ledger); 
     }
@@ -777,10 +791,11 @@ public class HotStuffImpl {
 
     private void sendClientReply(String clientId, String requestId, boolean executed) {
         try {
+            System.out.println("Notifying client " + clientId + " about execution of request " + requestId);
             ClientReply rep = new ClientReply(id, requestId, executed, curRound.get());
             byte[] sig = CryptoUtils.sign(rep.signingBytes(), privKey);
             rep.setSignature(sig);
-            sendTo(clientId, CryptoUtils.serializeObject(rep), 500);
+            sendToClient(clientId, CryptoUtils.serializeObject(rep), 500);
         } catch (Exception e) {
             System.err.println("[REPLICA] Failed sending client reply: " + e.getMessage());
         }

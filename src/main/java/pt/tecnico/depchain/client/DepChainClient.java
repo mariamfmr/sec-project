@@ -1,8 +1,10 @@
 package pt.tecnico.depchain.client;
 
+import depchain.Message;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
+import java.net.DatagramSocket;
 
 import java.security.KeyPair;
 import java.security.PublicKey;
@@ -38,6 +40,25 @@ public class DepChainClient implements Closeable {
         this.selectedReplicaPort = Membership.getPort(selectedReplica);
 
         System.out.println("[CLIENT] Connected to replica: " + selectedReplica + " (" + selectedReplicaHost + ":" + selectedReplicaPort + ")");
+    }
+
+
+    public void listenForReplies() {
+        new Thread(() -> {
+            try (DatagramSocket socket = new DatagramSocket(Membership.getClientPort(clientId))) {
+                while (true) {
+                    // Use aplReceive to receive messages
+                    Message msg = apl.aplReceive(socket, clientId, keyPair.getPrivate());
+                    byte[] data = msg.getMsg().toByteArray();
+                    ClientReply reply = (ClientReply) CryptoUtils.deserialize(data, data.length);
+                    System.out.println("[CLIENT] Received reply: " + reply);
+
+                    System.out.print("> ");
+                }
+            } catch (Exception e) {
+                System.err.println("[CLIENT] Error receiving reply: " + e.getMessage());
+            }
+        }).start();
     }
 
     public String append(String command, long timeoutMs) throws Exception {
