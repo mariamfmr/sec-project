@@ -53,8 +53,8 @@ public class HotStuffImpl {
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
 
     // Timeout management with exponential backoff
-    private long currentTimeoutMs = 2000; // Initial timeout: 2 seconds
-    private static final long MIN_TIMEOUT_MS = 2000; // 2 seconds
+    private long currentTimeoutMs = 80; // Initial timeout: 2 seconds
+    private static final long MIN_TIMEOUT_MS = 80; // 2 seconds
     private static final long MAX_TIMEOUT_MS = 60000; // 60 seconds max
 
     // Replica-side "wait for leader message" tracking
@@ -65,6 +65,7 @@ public class HotStuffImpl {
     // Client requests
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
     private final BlockingQueue<ClientRequest> requestQueue = new LinkedBlockingQueue<>();
+    private Map<Integer, String> storedProposals = new ConcurrentHashMap<>(); // View -> Proposal
 
     // Store QCs for each phase
     private QuorumCertificate prepareQC;
@@ -177,6 +178,16 @@ public class HotStuffImpl {
         System.out.println("[REPLICA] Received PREPARE from leader " + msg.getFrom() + " for node " + msg.getNode().getId());
         isActive = true; 
 
+        // Validate the command before storing
+        String command = msg.getNode().getCommand();
+        if (command == null) {
+            System.err.println("[REPLICA] Received PREPARE with null command for view " + msg.getViewNumber());
+            return;
+        }
+
+        System.out.println("[REPLICA] Storing proposal for view " + msg.getViewNumber() + ": " + command);
+        storedProposals.put(msg.getViewNumber(), command); // Store proposal for potential later execution
+        
         // Line 9: if m.node extends from m.justify.node ∧ safeNode(m.node, m.justify)
         // Special case: for genesis (parent == null && justify.node == null), allow extension
         Node proposalParent = msg.getNode().getParent();
@@ -537,7 +548,8 @@ public class HotStuffImpl {
                     storeMessage(msg);
                     if (msg.getViewNumber() + 1 == curRound.get()) {
                         try {
-                            preparePhase("Command for view " + curRound.get(), 5000);
+                            preparePhase(storedProposals.get(msg.getViewNumber()), 5000);
+                            clearOldProposals(msg.getViewNumber() + 1);
                         } catch (Exception e) {
                             System.out.println("[LEADER] Error during prepare phase: " + e.getMessage());
                         }
@@ -554,7 +566,9 @@ public class HotStuffImpl {
     }
 
     private void storeMessage(MSG msg) {
-        messages.put(msg.getFrom() + "_" + msg.getType() + "_" + msg.getViewNumber(), msg);
+        synchronized (messages) {
+            messages.put(msg.getFrom() + "_" + msg.getType() + "_" + msg.getViewNumber(), msg);
+        }   
     }
 
     /**
@@ -849,5 +863,10 @@ public class HotStuffImpl {
                 }
             }
         }, "ReplicaPhaseTimeoutMonitor").start();
+    }
+
+    private void clearOldProposals(int currentView) {
+        storedProposals.keySet().removeIf(view -> view < currentView - 1);
+        System.out.println("[REPLICA] Cleared proposals for views older than " + (currentView - 1));
     }
 }
