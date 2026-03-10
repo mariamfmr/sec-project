@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
 
+
 import java.net.DatagramSocket;
 import java.security.*;
 import java.security.spec.ECGenParameterSpec;
@@ -29,23 +30,6 @@ class AuthenticatedPerfectLinkTest {
         for (String id : new String[]{"replica1", "replica2", "replica3", "replica4"}) {
             Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
         }
-    }
-
-    /**
-     * Clear the static LAST_SEQS watermark table after this class finishes.
-     *
-     * The tamper tests route messages through aplReceive, which calls
-     * pDeliver → isReplay BEFORE auth is checked. This advances
-     * LAST_SEQS["replica1"] to ~999M. If HotStuffIntegrationTest runs next
-     * in the same JVM, replica1 starts sending from seq=1, which isReplay
-     * then rejects (1 ≤ 999M). Clearing LAST_SEQS here resets the watermarks
-     * so the integration tests get a clean slate.
-     */
-    @AfterAll
-    static void resetLastSeqs() throws Exception {
-        java.lang.reflect.Field f = Membership.class.getDeclaredField("LAST_SEQS");
-        f.setAccessible(true);
-        ((java.util.concurrent.ConcurrentHashMap<?, ?>) f.get(null)).clear();
     }
 
     // -------------------------------------------------------------------------
@@ -158,7 +142,6 @@ class AuthenticatedPerfectLinkTest {
     @Test
     @Order(5)
     void aplReceiveRejectsTamperedMac() throws Exception {
-        // Use a very large seq to avoid LAST_SEQS watermark collisions with other tests
         long seq = 999_000_001L;
         Message valid = buildValidMsg(seq, "tamper-mac".getBytes());
 

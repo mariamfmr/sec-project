@@ -1,17 +1,18 @@
 package pt.tecnico.depchain.network;
 
 import depchain.Message;
-import pt.tecnico.depchain.membership.Membership;
 
 import java.net.DatagramSocket;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * PerfectLink — exactly-once delivery layer.
+ * PerfectLink — reliable, exactly-once delivery layer.
  *
- * Wraps {@link StubbornLink} and adds de-duplication by checking the message
- * sequence number against the per-sender high-water mark kept in
- * {@link Membership#isReplay}. A replayed (or out-of-order old) message is
- * rejected with a {@link SecurityException} before it reaches the caller.
+ * Wraps {@link StubbornLink} and deduplicates messages by tracking every
+ * (senderId, seq) pair that has already been delivered. Messages with the same
+ * (senderId, seq) are silently dropped regardless of arrival order, so
+ * out-of-order messages from different sequence numbers are still accepted.
  *
  * Authentication is NOT performed here; it is added by
  * {@link AuthenticatedPerfectLink} above.
@@ -19,12 +20,14 @@ import java.net.DatagramSocket;
  * Properties:
  *  - Reliable delivery: if a correct sender sends a message, it is eventually
  *    delivered (guaranteed by the StubbornLink below).
- *  - No duplication: a message is delivered at most once.
+ *  - No duplication: a (senderId, seq) pair is delivered at most once.
  *  - No creation: only messages that were actually sent are delivered.
  */
 public final class PerfectLink {
 
     private final StubbornLink sl;
+    /** Tracks delivered (senderId|seq) pairs to suppress exact duplicates. */
+    private final Set<String> seen = ConcurrentHashMap.newKeySet();
 
     public PerfectLink(StubbornLink sl) {
         this.sl = sl;
@@ -45,24 +48,25 @@ public final class PerfectLink {
     }
 
     /**
-     * Receive a message, rejecting duplicates.
+     * Receive a message, suppressing exact duplicates.
      *
-     * Calls {@link StubbornLink#stubbornReceive} then checks the sequence number
-     * against {@link Membership#isReplay}. Throws if the message is a replay.
+     * Calls {@link StubbornLink#stubbornReceive} then checks the (senderId, seq)
+     * pair against the set of already-delivered messages. If the pair has been
+     * seen before, a {@link SecurityException} is thrown; otherwise the pair is
+     * recorded and the message is returned. Out-of-order messages with distinct
+     * sequence numbers are always accepted.
      *
-     * @return a {@link StubbornLink.Received} whose {@code msg} is guaranteed
-     *         to be fresh (not yet delivered from this sender).
-     * @throws SecurityException if the message sequence number has already been seen.
+     * @return a {@link StubbornLink.Received} guaranteed to be a fresh (senderId, seq) pair.
+     * @throws SecurityException if this exact (senderId, seq) has already been delivered.
      */
     public StubbornLink.Received pDeliver(DatagramSocket sock, String receiverId) throws Exception {
         StubbornLink.Received received = sl.stubbornReceive(sock);
         Message msg = received.msg();
-
-        if (Membership.isReplay(receiverId, msg.getSenderId(), msg.getSeq())) {
-            throw new SecurityException("replay detected: sender=" + msg.getSenderId()
+        String key = msg.getSenderId() + "|" + msg.getSeq();
+        if (!seen.add(key)) {
+            throw new SecurityException("duplicate message: sender=" + msg.getSenderId()
                     + " seq=" + msg.getSeq());
         }
-
         return received;
     }
 }

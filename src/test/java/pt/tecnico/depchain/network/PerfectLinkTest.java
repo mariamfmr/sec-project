@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.net.DatagramSocket;
 
-import pt.tecnico.depchain.membership.Membership;
-
 class PerfectLinkTest {
 
     private static Message buildMsg(String senderId, long seq, String content) {
@@ -23,41 +21,12 @@ class PerfectLinkTest {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // Direct Membership.isReplay unit tests — no sockets needed
-    // -------------------------------------------------------------------------
-
     @Test
-    void isReplayReturnsFalseForFreshSeq() {
-        String id = "pl-fresh-" + System.nanoTime();
-        assertFalse(Membership.isReplay("test-receiver", id, 1L), "First-seen seq must not be flagged as replay");
-    }
+    void pDeliverAcceptsMessagesInAnyOrder() throws Exception {
+        String senderId = "pl-order-" + System.nanoTime();
 
-    @Test
-    void isReplayReturnsTrueForRepeatedSeq() {
-        String id = "pl-repeat-" + System.nanoTime();
-        assertFalse(Membership.isReplay("test-receiver", id, 5L), "First delivery of seq=5 must be accepted");
-        assertTrue(Membership.isReplay("test-receiver", id, 5L),  "Repeated seq=5 must be flagged as replay");
-    }
-
-    @Test
-    void isReplayReturnsTrueForOldSeq() {
-        String id = "pl-old-" + System.nanoTime();
-        assertFalse(Membership.isReplay("test-receiver", id, 10L), "seq=10 must be accepted");
-        assertTrue(Membership.isReplay("test-receiver", id, 9L),   "seq=9 (older) must be flagged as replay");
-    }
-
-    // -------------------------------------------------------------------------
-    // pDeliver replay rejection — uses real UDP socket
-    // -------------------------------------------------------------------------
-
-    @Test
-    void pDeliverRejectsReplay() throws Exception {
-        // Unique senderId per test run to avoid LAST_SEQS pollution across tests
-        String senderId = "pl-deliver-" + System.nanoTime();
-        long seq = 42L;
-
-        Message msg = buildMsg(senderId, seq, "replay-check");
+        Message msg1 = buildMsg(senderId, 10L, "first");
+        Message msg2 = buildMsg(senderId, 5L,  "second");
 
         FairLossLink fll = new FairLossLink();
         StubbornLink sl  = new StubbornLink(fll);
@@ -68,20 +37,46 @@ class PerfectLinkTest {
 
             serverSock.setSoTimeout(3000);
             int serverPort = serverSock.getLocalPort();
-            byte[] data = msg.toByteArray();
 
-            // Send the same message twice — both land in the socket's receive buffer
-            fll.flSend(clientSock, "localhost", serverPort, data);
-            fll.flSend(clientSock, "localhost", serverPort, data);
+            fll.flSend(clientSock, "localhost", serverPort, msg1.toByteArray());
+            fll.flSend(clientSock, "localhost", serverPort, msg2.toByteArray());
+
+            StubbornLink.Received first = pl.pDeliver(serverSock, "test-receiver");
+            assertEquals(10L, first.msg().getSeq());
+
+            // Out-of-order lower seq must also be accepted
+            StubbornLink.Received second = pl.pDeliver(serverSock, "test-receiver");
+            assertEquals(5L, second.msg().getSeq());
+        }
+    }
+
+    @Test
+    void pDeliverRejectsDuplicateSenderSeq() throws Exception {
+        String senderId = "pl-dup-" + System.nanoTime();
+        Message msg = buildMsg(senderId, 42L, "hello");
+
+        FairLossLink fll = new FairLossLink();
+        StubbornLink sl  = new StubbornLink(fll);
+        PerfectLink  pl  = new PerfectLink(sl);
+
+        try (DatagramSocket serverSock = new DatagramSocket(0);
+             DatagramSocket clientSock = new DatagramSocket()) {
+
+            serverSock.setSoTimeout(3000);
+            int serverPort = serverSock.getLocalPort();
+
+            // Send the same (senderId, seq) twice
+            fll.flSend(clientSock, "localhost", serverPort, msg.toByteArray());
+            fll.flSend(clientSock, "localhost", serverPort, msg.toByteArray());
 
             // First delivery must succeed
             StubbornLink.Received first = pl.pDeliver(serverSock, "test-receiver");
-            assertEquals(seq, first.msg().getSeq());
-            assertEquals(senderId, first.msg().getSenderId());
+            assertEquals(42L, first.msg().getSeq());
 
-            // Second delivery of the same seq must be rejected
-            assertThrows(SecurityException.class, () -> pl.pDeliver(serverSock, "test-receiver"),
-                    "pDeliver must throw SecurityException for a replayed sequence number");
+            // Second delivery of the exact same (senderId, seq) must be rejected
+            assertThrows(SecurityException.class,
+                    () -> pl.pDeliver(serverSock, "test-receiver"),
+                    "pDeliver must throw SecurityException for a duplicate (senderId, seq)");
         }
     }
 }

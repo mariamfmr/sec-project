@@ -1,11 +1,11 @@
 package pt.tecnico.depchain.membership;
 
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
 import java.util.Collections;
+
 
 import java.security.*;
 
@@ -24,7 +24,6 @@ import java.io.IOException;
 public final class Membership {
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
     private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>(); // TODO
-    private static final Map<String, AtomicLong> LAST_SEQS = new ConcurrentHashMap<>();
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> PORTS = new ConcurrentHashMap<>();
     private static final Map<String, String> CLIENTHOSTS = new ConcurrentHashMap<>();
@@ -107,25 +106,6 @@ public final class Membership {
         return PRIVATE_KEYS.get(replicaId);
     }
 
-    public static boolean isReplay(String receiverId, String senderId, long seq) {
-        String key = receiverId + "|" + senderId;
-        AtomicLong last = LAST_SEQS.computeIfAbsent(key, k -> new AtomicLong(0));
-        long prev;
-        do {
-            prev = last.get();
-            if (seq <= prev) {
-                System.err.println("[LAST_SEQS] REPLAY sender=" + senderId
-                        + " seq=" + seq + " watermark=" + prev
-                        + " thread=" + Thread.currentThread().getName());
-                return true;
-            }
-        } while (!last.compareAndSet(prev, seq));
-        System.out.println("[LAST_SEQS] ACCEPT sender=" + senderId
-                + " seq=" + seq + " (prev=" + prev + ")"
-                + " thread=" + Thread.currentThread().getName());
-        return false;
-    }
-    
     public static Set<String> getPublicKeyIds() {
         return PUBLIC_KEYS.keySet();
     }
