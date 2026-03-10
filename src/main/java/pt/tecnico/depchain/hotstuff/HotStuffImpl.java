@@ -63,6 +63,7 @@ public class HotStuffImpl {
 
     private volatile boolean isActive = false; // To control the lifecycle of the replica
     private volatile boolean running = true;
+    private final AtomicInteger interruptToken = new AtomicInteger(0);
 
     private Thread commandProcessorThread;
     private Thread replicaPhaseTimeoutMonitorThread;
@@ -515,14 +516,19 @@ public class HotStuffImpl {
      * Line 35-36: nextView interrupt handler with exponential backoff
      */
     private void nextView() throws Exception {
-        int oldView = curRound.get();
-        curRound.incrementAndGet();
-        int newView = curRound.get();
-        
-        // Double the timeout duration (exponential backoff)
-        currentTimeoutMs = Math.min(currentTimeoutMs * 2, MAX_TIMEOUT_MS);
-        System.out.println("[VIEW-CHANGE" + id + "] Moving from view " + oldView + " to view " + newView + 
-                          ". Next timeout duration: " + currentTimeoutMs + "ms");
+        if (!running) { return; }
+        synchronized (curRound) {
+            int oldView = curRound.get();
+            curRound.incrementAndGet();
+            int newView = curRound.get();
+
+            // Increment the interrupt token to invalidate ongoing operations
+            interruptToken.incrementAndGet();
+
+            // Double the timeout duration (exponential backoff)
+            currentTimeoutMs = Math.min(currentTimeoutMs * 2, MAX_TIMEOUT_MS);
+            System.out.println("[VIEW-CHANGE" + id + "] Moving from view " + oldView + " to view " + newView + 
+                            ". Next timeout duration: " + currentTimeoutMs + "ms");
 
         // In a new view, replicas wait for the PREPARE message from the new leader
         updateExpectedLeaderMessage(PHASE_PREPARE, newView);
@@ -560,109 +566,86 @@ public class HotStuffImpl {
         String typ = msg.getType();
 
         System.out.println("[" + id + "] Received message with type " + typ + " from " + msg.getFrom() + " for view " + msg.getViewNumber());
-        
-        switch (typ) {
-            case PHASE_PREPARE:
-                if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
-                    storeMessage(msg);
-                    handlePrepare(msg);
-                } else {
-                    System.out.println("[REPLICA" + id + "] Ignoring PREPARE for view " + msg.getViewNumber() + 
-                                 " (current view: " + curRound.get() + ")");
-                }
-                break;
-            case PHASE_PREPARE_VOTE:
-                if (matchingMsg(msg, PHASE_PREPARE_VOTE, curRound.get())) {
-                    storeMessage(msg);
-                }
-                break;
-            case PHASE_PRECOMMIT:
-                if (matchingMsg(msg, PHASE_PRECOMMIT, curRound.get())) {
-                    storeMessage(msg);
-                    handlePreCommit(msg);
-                }
-                break;
-            case PHASE_PRECOMMIT_VOTE:
-                if (matchingMsg(msg, PHASE_PRECOMMIT_VOTE, curRound.get())) {
-                    storeMessage(msg);
-                }
-                break;
-            case PHASE_COMMIT:
-                if (matchingMsg(msg, PHASE_COMMIT, curRound.get())) {
-                    storeMessage(msg);
-                    handleCommit(msg);
-                }
-                break;
-            case PHASE_COMMIT_VOTE:
-                if (matchingMsg(msg, PHASE_COMMIT_VOTE, curRound.get())) {
-                    storeMessage(msg);
-                }
-                break;
-            case PHASE_DECIDE:
-                if (matchingMsg(msg, PHASE_DECIDE, curRound.get())) {
-                    storeMessage(msg);
-                    handleDecide(msg);
-                }
-                break;
-            case PHASE_NEW_VIEW:
-                int targetView = msg.getViewNumber() + 1;
 
-                if (!isLeader(targetView))
+        synchronized (curRound) {
+            // Catch up to higher views if a valid leader message arrives
+            if (msg.getViewNumber() > curRound.get()) {
+                System.out.println("[REPLICA" + id + "] Catching up to higher view " + msg.getViewNumber());
+                curRound.set(msg.getViewNumber());
+                resetTimeout(); // Reset timeout for the new view
+            }
+
+            switch (typ) {
+                case PHASE_PREPARE:
+                    if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
+                        storeMessage(msg);
+                        handlePrepare(msg);
+                    } else {
+                        System.out.println("[REPLICA" + id + "] Ignoring PREPARE for view " + msg.getViewNumber() + 
+                                     " (current view: " + curRound.get() + ")");
+                    }
                     break;
-
-                newViewVotes
-                    .computeIfAbsent(targetView, v -> ConcurrentHashMap.newKeySet())
-                    .add(msg);
-
-                Set<MSG> nvVotes = newViewVotes.get(targetView);
-
-                System.out.println("[LEADER" + id + "] NEW_VIEW votes for view " +
-                        targetView + ": " + nvVotes.size() + "/" + (n - f));
-
-                if (targetView == curRound.get()
-                        && nvVotes.size() >= (n - f)
-                        && activeLeaderViews.add(targetView)) {
-
-                    try {
-                        highQC = nvVotes.stream()
-                                .map(MSG::getJustification)
-                                .filter(Objects::nonNull)
-                                .max(Comparator.comparingInt(QuorumCertificate::getViewNumber))
-                                .orElse(new QuorumCertificate(null));
-
-                        String proposal = storedProposals.get(targetView);
-
-                        if (proposal == null) {
-                            ClientRequest req = requestQueue.poll();
-                            if (req != null) {
-                                proposal = ClientCommand.encodeClientCommand(
-                                        req.getClientId(),
-                                        req.getRequestId(),
-                                        req.getCommand());
+                case PHASE_PREPARE_VOTE:
+                    if (matchingMsg(msg, PHASE_PREPARE_VOTE, curRound.get())) {
+                        storeMessage(msg);
+                    }
+                    break;
+                case PHASE_PRECOMMIT:
+                    if (matchingMsg(msg, PHASE_PRECOMMIT, curRound.get())) {
+                        storeMessage(msg);
+                        handlePreCommit(msg);
+                    }
+                    break;
+                case PHASE_PRECOMMIT_VOTE:
+                    if (matchingMsg(msg, PHASE_PRECOMMIT_VOTE, curRound.get())) {
+                        storeMessage(msg);
+                    }
+                    break;
+                case PHASE_COMMIT:
+                    if (matchingMsg(msg, PHASE_COMMIT, curRound.get())) {
+                        storeMessage(msg);
+                        handleCommit(msg);
+                    }
+                    break;
+                case PHASE_COMMIT_VOTE:
+                    if (matchingMsg(msg, PHASE_COMMIT_VOTE, curRound.get())) {
+                        storeMessage(msg);
+                    }
+                    break;
+                case PHASE_DECIDE:
+                    if (matchingMsg(msg, PHASE_DECIDE, curRound.get())) {
+                        storeMessage(msg);
+                        handleDecide(msg);
+                    }
+                    break;
+                case PHASE_NEW_VIEW:
+                    if (matchingMsg(msg, PHASE_NEW_VIEW, msg.getViewNumber())) { // Add matchingMsg check
+                        if (isLeader(msg.getViewNumber() + 1)) {
+                            storeMessage(msg);
+                            if (msg.getViewNumber() + 1 == curRound.get()) {
+                                try {
+                                    preparePhase(storedProposals.get(msg.getViewNumber()), 5000);
+                                    clearOldProposals(msg.getViewNumber() + 1);
+                                } catch (Exception e) {
+                                    System.out.println("[LEADER" + id + "] Error during prepare phase: " + e.getMessage());
+                                }
+                            } else {
+                                System.out.println("[LEADER" + id + "] Queued NEW_VIEW for view " + 
+                                            (msg.getViewNumber() + 1));
                             }
                         }
-
-                        if (proposal != null) {
-                            preparePhase(proposal, 5000);
-                            clearOldProposals(targetView);
-                        } else {
-                            System.out.println("[LEADER" + id + "] No command available for view " + targetView);
-                        }
-
-                    } catch (Exception e) {
-                        System.out.println("[LEADER" + id + "] Error during prepare phase: " + e.getMessage());
-                    } finally {
-                        activeLeaderViews.remove(targetView);
+                    } else {
+                        System.out.println("[REPLICA" + id + "] Ignoring NEW_VIEW for view " + msg.getViewNumber() + 
+                                        " (current view: " + curRound.get() + ")");
                     }
-                } else if (targetView != curRound.get()) {
-                    System.out.println("[LEADER" + id + "] Queued NEW_VIEW for view " + targetView);
-                }
                 break;
-            default:
-                System.out.println("Unknown message type: " + typ);
-                break;
+                default:
+                    System.out.println("Unknown message type: " + typ);
+                    break;
+            }
         }
     }
+
 
     private void storeMessage(MSG msg) {
         synchronized (messages) {
@@ -744,6 +727,7 @@ public class HotStuffImpl {
     private List<MSG> waitForQuorum(String type, int viewNumber, long timeoutMs) {
         List<MSG> quorumMessages = Collections.synchronizedList(new ArrayList<>());
         long startTime = System.currentTimeMillis();
+        int currentToken = interruptToken.get();
 
         System.out.println("[QUORUM" + id + "] Waiting for " + type + " quorum (view=" + viewNumber + 
                           ", timeout=" + timeoutMs + "ms, need " + (n - f) + " messages)");
@@ -762,6 +746,12 @@ public class HotStuffImpl {
                         }
                     }
                 }
+            }
+
+            // Abort if the interrupt token has changed
+            if (interruptToken.get() != currentToken) {
+                System.out.println("[QUORUM" + id + "] Aborting quorum wait due to view change");
+                return quorumMessages;
             }
             
             try {
