@@ -19,28 +19,28 @@ A Java/Maven prototype of a Byzantine fault-tolerant blockchain-style log using 
 
 ## Setup
 
-1. Generate replica keystore:
+1. Build project:
+
+```bash
+mvn clean compile
+```
+
+2. Generate replica keystore:
 
 ```bash
 ./scripts/generate_keystore.sh
 ```
 
-2. Generate client keystore:
+3. Generate client keystore:
 
 ```bash
 ./scripts/generate_client_keystore.sh
 ```
 
-3. Generate threshold keys:
+4. Generate threshold keys:
 
 ```bash
 ./scripts/generate_threshold_keys.sh
-```
-
-4. Build project:
-
-```bash
-mvn clean compile
 ```
 
 ## Run replicas
