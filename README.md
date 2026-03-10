@@ -1,4 +1,4 @@
-# DepChain
+# DepChain - Group23
 
 A Java/Maven prototype of a Byzantine fault-tolerant blockchain-style log using a HotStuff-inspired consensus flow.
 
