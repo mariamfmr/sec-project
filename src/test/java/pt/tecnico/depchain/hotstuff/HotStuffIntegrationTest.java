@@ -450,4 +450,84 @@ class HotStuffIntegrationTest {
 					"Committed command mismatch on replica " + r.getId() + " after command 2");
 		}
 	}
+
+	/**
+	 * T7 — decidedViews guard: a duplicate DECIDE for an already-committed view
+	 * must not cause a second ledger entry.
+	 *
+	 * After a full happy-path round we inject a second DECIDE message for view 0
+	 * directly into one replica via onReceive(). The ledger must stay at size 1.
+	 */
+	@Test
+	@Order(7)
+	void testDecideIsIdempotent_duplicateDecide() throws Exception {
+		HotStuffImpl r1 = startReplica("replica1", ports[0]);
+		HotStuffImpl r2 = startReplica("replica2", ports[1]);
+		HotStuffImpl r3 = startReplica("replica3", ports[2]);
+		HotStuffImpl r4 = startReplica("replica4", ports[3]);
+		List<HotStuffImpl> all = List.of(r1, r2, r3, r4);
+
+		startAsync("leader", () -> r1.preparePhase("IdempotentCommand", 3000));
+
+		assertTrue(awaitCommit(all, 30), "All replicas should commit once");
+		// Capture the DECIDE message bytes that r1 already processed.
+		// We synthesise it from scratch: a DECIDE with view=0 and no justification
+		// is sufficient to hit handleDecide because the decidedViews guard fires first.
+		MSG fakeDecide = new MSG("DECIDE", null,
+				new QuorumCertificate(null), 0, "replica1");
+		byte[] fakeBytes = MSG.serialize(fakeDecide);
+
+		// Inject the duplicate directly into r2.
+		r2.onReceive(fakeBytes);
+		Thread.sleep(200); // give any async processing time to run
+
+		assertEquals(1, r2.getLedger().size(),
+				"Ledger must remain at 1 after a duplicate DECIDE for view 0");
+	}
+
+	/**
+	 * T8 — preparePhase(null) must return immediately without blocking or committing.
+	 *
+	 * The null-command guard was already present before our changes but is exercised
+	 * explicitly here to confirm it does not regress.
+	 */
+	@Test
+	@Order(8)
+	void testNullCommandExitsImmediately() throws Exception {
+		KeyPair kp = new KeyPair(Membership.getPublicKey("replica1"), Membership.getPrivateKey("replica1"));
+		HotStuffImpl r1 = new HotStuffImpl("replica1", kp);
+
+		long start = System.currentTimeMillis();
+		r1.preparePhase(null, 5000);
+		long elapsed = System.currentTimeMillis() - start;
+
+		// Must return well before the 5-second phase timeout.
+		assertTrue(elapsed < 1000,
+				"preparePhase(null) must return immediately (took " + elapsed + " ms)");
+		assertTrue(r1.getLedger().isEmpty(),
+				"Ledger must be empty after a null-command preparePhase call");
+		r1.shutdown();
+	}
+
+	/**
+	 * T9 — safeNode rejects a PREPARE whose node is null.
+	 *
+	 * A crafted PREPARE carrying a null node from the legitimate leader must be
+	 * silently dropped; the ledger stays empty.
+	 */
+	@Test
+	@Order(9)
+	void testPrepareWithNullNodeIsRejected() throws Exception {
+		KeyPair kp = new KeyPair(Membership.getPublicKey("replica2"), Membership.getPrivateKey("replica2"));
+		HotStuffImpl r2 = new HotStuffImpl("replica2", kp);
+
+		// replica1 is the view-0 leader — craft a PREPARE with node=null from it.
+		MSG badPrepare = new MSG("PREPARE", null, new QuorumCertificate(null), 0, "replica1");
+		r2.onReceive(MSG.serialize(badPrepare));
+
+		Thread.sleep(200);
+		assertTrue(r2.getLedger().isEmpty(),
+				"replica2 must reject a PREPARE with a null node");
+		r2.shutdown();
+	}
 }

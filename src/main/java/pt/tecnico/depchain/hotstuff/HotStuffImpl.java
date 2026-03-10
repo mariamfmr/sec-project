@@ -9,7 +9,6 @@ import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import pt.tecnico.depchain.membership.Membership;
 import threshsig.SigShare;
 
-import java.io.IOException;
 
 import java.security.KeyPair;
 import java.security.PrivateKey;
@@ -71,6 +70,8 @@ public class HotStuffImpl {
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
     private final BlockingQueue<ClientRequest> requestQueue = new LinkedBlockingQueue<>();
     private Map<Integer, String> storedProposals = new ConcurrentHashMap<>(); // View -> Proposal
+    // Guard: each view is decided at most once, regardless of which thread wins (direct call vs loopback)
+    private final Set<Integer> decidedViews = ConcurrentHashMap.newKeySet();
     // Guard: only one preparePhase invocation per view, even when multiple NEW_VIEW messages arrive concurrently
     private final Set<Integer> activeLeaderViews = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Set<MSG>> newViewVotes = new ConcurrentHashMap<>();
@@ -255,13 +256,15 @@ public class HotStuffImpl {
 
         // Line 13: prepareQC ← QC(V) — combine threshold SigShares into one signature
         byte[] voteContent = MSG.voteContentBytes(PHASE_PREPARE_VOTE, prepareVotes.get(0).getNode(), view);
-        SigShare[] shares = prepareVotes.stream()
-            .map(v -> {
-                try { return ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()); }
-                catch (IOException e) { throw new RuntimeException(e); }
-            })
-            .toArray(SigShare[]::new);
-        byte[] combined = ThresholdCrypto.combine(voteContent, shares, Membership.getThresholdGroupKey());
+        List<SigShare> shareList = new ArrayList<>();
+        for (MSG v : prepareVotes) {
+            try { shareList.add(ThresholdCrypto.sigShareFromBytes(v.getPartialSignature())); }
+            catch (Exception e) { System.err.println("[LEADER" + id + "] Dropping malformed PREPARE_VOTE share from " + v.getFrom() + ": " + e.getMessage()); }
+        }
+        if (shareList.size() < n - f) { System.err.println("[LEADER" + id + "] Insufficient valid PREPARE_VOTE shares (" + shareList.size() + "/" + (n-f) + "). Triggering view change."); nextView(); return; }
+        byte[] combined;
+        try { combined = ThresholdCrypto.combineFirstValid(voteContent, shareList.toArray(new SigShare[0]), Membership.getThresholdGroupKey()); }
+        catch (Exception e) { System.err.println("[LEADER" + id + "] Failed to combine PREPARE_VOTE shares: " + e.getMessage() + ". Triggering view change."); nextView(); return; }
         QuorumCertificate qc = new QuorumCertificate(PHASE_PREPARE_VOTE, prepareVotes.get(0).getNode(), view, combined);
         prepareQC = qc;
 
@@ -332,13 +335,15 @@ public class HotStuffImpl {
 
             // Line 21: precommitQC ← QC(V) — combine threshold SigShares
             byte[] voteContent = MSG.voteContentBytes(PHASE_PRECOMMIT_VOTE, precommitVotes.get(0).getNode(), view);
-            SigShare[] shares = precommitVotes.stream()
-                .map(v -> {
-                    try { return ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()); }
-                    catch (IOException e) { throw new RuntimeException(e); }
-                })
-                .toArray(SigShare[]::new);
-            byte[] combined = ThresholdCrypto.combine(voteContent, shares, Membership.getThresholdGroupKey());
+            List<SigShare> shareList = new ArrayList<>();
+            for (MSG v : precommitVotes) {
+                try { shareList.add(ThresholdCrypto.sigShareFromBytes(v.getPartialSignature())); }
+                catch (Exception e) { System.err.println("[LEADER" + id + "] Dropping malformed PRECOMMIT_VOTE share from " + v.getFrom() + ": " + e.getMessage()); }
+            }
+            if (shareList.size() < n - f) { System.err.println("[LEADER" + id + "] Insufficient valid PRECOMMIT_VOTE shares (" + shareList.size() + "/" + (n-f) + "). Triggering view change."); nextView(); return; }
+            byte[] combined;
+            try { combined = ThresholdCrypto.combineFirstValid(voteContent, shareList.toArray(new SigShare[0]), Membership.getThresholdGroupKey()); }
+            catch (Exception e) { System.err.println("[LEADER" + id + "] Failed to combine PRECOMMIT_VOTE shares: " + e.getMessage() + ". Triggering view change."); nextView(); return; }
             QuorumCertificate qc = new QuorumCertificate(PHASE_PRECOMMIT_VOTE, precommitVotes.get(0).getNode(), view, combined);
             precommitQC = qc;
 
@@ -409,13 +414,15 @@ public class HotStuffImpl {
 
             // Line 29: commitQC ← QC(V) — combine threshold SigShares
             byte[] voteContent = MSG.voteContentBytes(PHASE_COMMIT_VOTE, commitVotes.get(0).getNode(), view);
-            SigShare[] shares = commitVotes.stream()
-                .map(v -> {
-                    try { return ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()); }
-                    catch (IOException e) { throw new RuntimeException(e); }
-                })
-                .toArray(SigShare[]::new);
-            byte[] combined = ThresholdCrypto.combine(voteContent, shares, Membership.getThresholdGroupKey());
+            List<SigShare> shareList = new ArrayList<>();
+            for (MSG v : commitVotes) {
+                try { shareList.add(ThresholdCrypto.sigShareFromBytes(v.getPartialSignature())); }
+                catch (Exception e) { System.err.println("[LEADER" + id + "] Dropping malformed COMMIT_VOTE share from " + v.getFrom() + ": " + e.getMessage()); }
+            }
+            if (shareList.size() < n - f) { System.err.println("[LEADER" + id + "] Insufficient valid COMMIT_VOTE shares (" + shareList.size() + "/" + (n-f) + "). Triggering view change."); nextView(); return; }
+            byte[] combined;
+            try { combined = ThresholdCrypto.combineFirstValid(voteContent, shareList.toArray(new SigShare[0]), Membership.getThresholdGroupKey()); }
+            catch (Exception e) { System.err.println("[LEADER" + id + "] Failed to combine COMMIT_VOTE shares: " + e.getMessage() + ". Triggering view change."); nextView(); return; }
             QuorumCertificate qc = new QuorumCertificate(PHASE_COMMIT_VOTE, commitVotes.get(0).getNode(), view, combined);
             commitQC = qc;
 
@@ -423,64 +430,51 @@ public class HotStuffImpl {
         MSG msg = new MSG(PHASE_DECIDE, null, commitQC, view, id);
         broadcast(MSG.serialize(msg), 500);
 
-        // Leader also executes the decide as a replica (line 34)
-        Node decidedNode = commitQC.getNode();
-        ledger.add(decidedNode);
-        String committed = decidedNode.getCommand();
-        System.out.println("[LEADER" + id + "] Committed command: " + committed);
-        ClientCommand d = ClientCommand.decodeClientCommand(committed);
-        if (d != null) {
-            sendClientReply(d.getClientId(), d.getRequestId(), true);
-        }
-        System.out.println("[LEADER" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
-
-        // Prevent a future leader from re-proposing this already-committed command
-        storedProposals.remove(view);
-
-        highQC = prepareQC;
-
-        // Finally block (lines 35-36): advance to next view after successful decide
-        nextViewOnSuccess();
+        // Execute decide the same way every replica does — via handleDecide.
+        // This ensures the leader and replicas share a single execution path,
+        // and that ledger.add / nextViewOnSuccess happen before the loopback
+        // DECIDE message can arrive and race with curRound.
+        handleDecide(msg);
     }
 
     /**
-     * Line 31-34: Replica handles DECIDE message
+     * Line 31-34: Handles DECIDE message. Unified path for both leader and replicas.
      */
     private void handleDecide(MSG msg) throws Exception {
         // Line 33: verify message from leader(curView) and matchingQC
-        if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
+        if (!msg.getFrom().equals(currentLeaderId(msg.getViewNumber()))) {
             System.err.println("[REPLICA" + id + "] Ignoring DECIDE from non-leader: " + msg.getFrom());
             return;
         }
 
-        if (!matchingQC(msg.getJustification(), PHASE_COMMIT_VOTE, curRound.get())) {
+        if (!matchingQC(msg.getJustification(), PHASE_COMMIT_VOTE, msg.getViewNumber())) {
             System.err.println("[REPLICA" + id + "] DECIDE QC does not match COMMIT phase");
             return;
         }
 
-        // Leader already executed the decide logic in decidePhase() and advanced the view
-        if (isLeader(msg.getViewNumber())) {
+        // Prevent double-execution: both the direct call from decidePhase and the loopback UDP
+        // message through MainLoop may reach here concurrently for the same view.
+        if (!decidedViews.add(msg.getViewNumber())) {
+            System.out.println("[" + id + "] View " + msg.getViewNumber() + " already decided, skipping duplicate.");
             return;
         }
 
-        System.out.println("[REPLICA" + id + "] Received DECIDE from leader " + msg.getFrom() + " for proposal " + msg.getJustification().getNode().getId());
+        System.out.println("[" + id + "] Received DECIDE from " + msg.getFrom() + " for proposal " + msg.getJustification().getNode().getId());
         isActive = true;
 
         // Line 34: execute new commands through m.justify.node
         ledger.add(msg.getJustification().getNode());
 
-        // Notify client
         String committed = msg.getJustification().getNode().getCommand();
-        System.out.println("[REPLICA" + id + "] Committed command: " + committed);
+        System.out.println("[" + id + "] Committed command: " + committed);
         ClientCommand d = ClientCommand.decodeClientCommand(committed);
         if (d != null) {
             sendClientReply(d.getClientId(), d.getRequestId(), true);
         }
+        System.out.println("[" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
 
-        System.out.println("[REPLICA" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
-        System.out.println("[DEBUG] handleDecide: lockedQC view=" + (lockedQC != null ? lockedQC.getViewNumber() : "null"));
-
-        // Prevent a future leader from re-proposing this already-committed command
+        // Update highQC and clean stored proposal for this view
+        highQC = prepareQC;
         storedProposals.remove(msg.getViewNumber());
 
         // Finally block (lines 35-36): advance to next view after successful decide
@@ -504,7 +498,7 @@ public class HotStuffImpl {
         curRound.incrementAndGet();
         int newView = curRound.get();
 
-        cleanupView(oldView);
+        cleanupView(oldView, true);
 
         // Reset (not double) timeout on a successful completion
         resetTimeout();
@@ -527,7 +521,7 @@ public class HotStuffImpl {
             curRound.incrementAndGet();
             int newView = curRound.get();
 
-            cleanupView(oldView);
+            cleanupView(oldView, false);
 
             // Increment the interrupt token to invalidate ongoing operations
             interruptToken.incrementAndGet();
@@ -549,15 +543,21 @@ public class HotStuffImpl {
      * Removes all per-view state accumulated during {@code view}.
      * Called at the start of every view transition (both success and timeout).
      */
-    private void cleanupView(int view) {
+    private void cleanupView(int view, boolean committed) {
         // Remove point-to-point messages from this view
         messages.keySet().removeIf(k -> k.contains("_" + view));
         // Remove NEW_VIEW vote collection for this view
         newViewVotes.remove(view);
         // Remove leader-guard entry for this view
         activeLeaderViews.remove(view);
-        // Remove stored proposal for this view (handles timed-out views not cleaned by decidePhase)
-        storedProposals.remove(view);
+        // Only discard the stored proposal when the value was committed. On a timeout the proposal
+        // must be preserved so that the next leader can repropose it via the NEW_VIEW handler.
+        if (committed) {
+            storedProposals.remove(view);
+        }
+        // NOTE: decidedViews is intentionally NOT cleared here. The UDP loopback DECIDE packet
+        // for view V can arrive after nextViewOnSuccess() advances curRound past V. If we removed V
+        // from decidedViews at that point, the duplicate DECIDE would pass the guard and double-commit.
         System.out.println("[VIEW-CHANGE" + id + "] Cleaned up state for view " + view);
     }
 
@@ -681,10 +681,22 @@ public class HotStuffImpl {
                                 // Check if we have quorum of NEW_VIEW messages
                                 Set<MSG> votes = newViewVotes.getOrDefault(targetView, new HashSet<>());
                                 if (votes.size() >= n - f) {
+                                    // Atomic gate: only the first thread to add targetView proceeds.
+                                    if (!activeLeaderViews.add(targetView)) {
+                                        break;
+                                    }
                                     try {
                                         // Select highQC from the NEW_VIEW quorum
                                         selectHighQCFromNewView(targetView, votes);
-                                        preparePhase(storedProposals.get(msg.getViewNumber()), 5000);
+                                        // Repropose the uncommitted command from the timed-out view (if any).
+                                        // storedProposals[previousView] is non-null only when that view timed
+                                        // out AFTER a PREPARE was broadcast but before DECIDE. On a successful
+                                        // commit cleanupView(true) already cleared it, so this is null and the
+                                        // commandProcessorThread will supply the next client command instead.
+                                        String reproposal = storedProposals.get(msg.getViewNumber());
+                                        if (reproposal != null) {
+                                            preparePhase(reproposal, 5000);
+                                        }
                                         clearOldProposals(targetView);
                                     } catch (Exception e) {
                                         System.out.println("[LEADER" + id + "] Error during prepare phase: " + e.getMessage());
@@ -802,6 +814,13 @@ public class HotStuffImpl {
                         
                         if (quorumMessages.size() >= n - f) {
                             System.out.println("[QUORUM" + id + "] Quorum reached for " + type);
+                            // Drain any additional messages already buffered (non-blocking) so the
+                            // leader has extra candidates if one partial signature turns out invalid.
+                            for (MSG extra : messages.values()) {
+                                if (matchingMsg(extra, type, viewNumber) && !quorumMessages.contains(extra)) {
+                                    quorumMessages.add(extra);
+                                }
+                            }
                             return quorumMessages;
                         }
                     }

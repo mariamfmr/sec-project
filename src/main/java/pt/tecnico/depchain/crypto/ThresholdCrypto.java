@@ -131,10 +131,46 @@ public final class ThresholdCrypto {
      * Throws if the shares are invalid or insufficient.
      */
     public static byte[] combine(byte[] message, SigShare[] shares, GroupKey groupKey) throws Exception {
-        SigShare.verify(message, shares,
+        boolean ok = SigShare.verify(message, shares,
                 groupKey.getK(), groupKey.getL(),
                 groupKey.getModulus(), groupKey.getExponent());
+        if (!ok) throw new Exception("SigShare verification failed: one or more shares are invalid");
         return packShares(shares);
+    }
+
+    /**
+     * Like {@link #combine} but tolerates up to one invalid share by trying all
+     * k-sized subsets of {@code candidates} and returning the first that verifies.
+     *
+     * With n=4, f=1, k=3 there are at most C(4,3)=4 subsets to try, so this is
+     * cheap. If no valid k-subset exists the method throws.
+     */
+    public static byte[] combineFirstValid(byte[] message, SigShare[] candidates, GroupKey groupKey) throws Exception {
+        int k = groupKey.getK();
+        if (candidates.length < k) {
+            throw new Exception("Not enough shares: need " + k + ", have " + candidates.length);
+        }
+        // Fast path: only one possible combination
+        if (candidates.length == k) {
+            return combine(message, candidates, groupKey);
+        }
+        // Try each candidate subset by excluding one share at a time.
+        // One exclusion will succeed when exactly one share is Byzantine-faulty.
+        Exception lastFailure = null;
+        for (int exclude = 0; exclude < candidates.length; exclude++) {
+            SigShare[] subset = new SigShare[candidates.length - 1];
+            int j = 0;
+            for (int i = 0; i < candidates.length; i++) {
+                if (i != exclude) subset[j++] = candidates[i];
+            }
+            if (subset.length < k) continue;
+            try {
+                return combine(message, subset, groupKey);
+            } catch (Exception e) {
+                lastFailure = e;
+            }
+        }
+        throw new Exception("No valid k-subset found among " + candidates.length + " candidates", lastFailure);
     }
 
     /**
