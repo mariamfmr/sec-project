@@ -15,32 +15,44 @@ import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import threshsig.GroupKey;
 import threshsig.KeyShare;
 
+/**
+ * Membership manages the configuration and cryptographic keys of replicas and clients
+ * in the HotStuff protocol, including key pairs, network details, and
+ * threshold cryptography setup.
+ */
 public final class Membership {
+    // Keypairs
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
-    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>();  // TODO
+    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>(); 
+
+    // Replica config
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> PORTS = new ConcurrentHashMap<>();
+
+    // Client config
     private static final Map<String, String> CLIENTHOSTS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> CLIENTPORTS = new ConcurrentHashMap<>();
-    // DH_MAC_KEYS[myId][peerId] = SHA-256(ECDH(myPriv, peerPub))
     private static final Map<String, Map<String, byte[]>> DH_MAC_KEYS = new ConcurrentHashMap<>();
 
     // Threshold RSA keys
     private static GroupKey THRESHOLD_GROUP_KEY = null;
     private static final Map<String, KeyShare> THRESHOLD_KEY_SHARES = new ConcurrentHashMap<>();
 
+    // Registers replica 
     public static void register(String id, String host, int port) {
         if (id == null) return;
         HOSTS.put(id, host);
         PORTS.put(id, port);
     }
 
+    // Registers client 
     public static void registerClient(String id, String host, int port) {
         if (id == null) return;
         CLIENTHOSTS.put(id, host);
         CLIENTPORTS.put(id, port);
     }
 
+    // Loads keypairs from Java Keystore file
     public static void loadKeyStore(String keyStorePath, String keyStorePassword) throws Exception {
         KeyStore keyStore = KeyStore.getInstance("JKS");
         try (FileInputStream fis = new FileInputStream(keyStorePath)) {
@@ -63,6 +75,7 @@ public final class Membership {
         }
     }
 
+    // Load clients/replicas configuration from CSV file
     public static void loadCsvFile(String path, boolean isClient) throws Exception {
         try (BufferedReader br = new BufferedReader(new FileReader(path))) {
             String line;
@@ -85,8 +98,6 @@ public final class Membership {
 
     public static PrivateKey getPrivateKey(String replicaId) { return PRIVATE_KEYS.get(replicaId); }
 
-    public static Set<String> getPublicKeyIds() { return PUBLIC_KEYS.keySet(); }
-
     public static PublicKey getPublicKey(String id) { return PUBLIC_KEYS.get(id); }
 
     public static String getId(String host, int port) {
@@ -101,12 +112,6 @@ public final class Membership {
             }
         }
         return null;
-    }
-
-    public static KeyPair getKeyPair(String id) {
-        PublicKey pk = PUBLIC_KEYS.get(id);
-        if (pk == null) return null;
-        return new KeyPair(pk, null);  // private key is not stored in Membership
     }
 
     public static String getHost(String id) { return HOSTS.get(id); }
@@ -125,16 +130,7 @@ public final class Membership {
 
     public static Map<String, String> getClientMembersHosts() { return new HashMap<>(CLIENTHOSTS); }
 
-    /**
-     * Eagerly derives and caches symmetric MAC keys for all known peers via ECDH.
-     *
-     * Call once at startup after membership is loaded.
-     * The cache is keyed by (myId, peerId); ECDH symmetry means
-     * getDHMacKey(A, B) == getDHMacKey(B, A) when both sides call this method.
-     *
-     * @param myId       This replica's own membership ID
-     * @param myPrivKey  This replica's private key
-     */
+    // Builds and stores symmetric DH MAC keys for all known peers using ECDH
     public static void buildDHMacKeys(String myId, PrivateKey myPrivKey) throws Exception {
         System.out.println("Building DH MAC keys for " + myId);
         Map<String, byte[]> myKeys = DH_MAC_KEYS.computeIfAbsent(myId, k -> new ConcurrentHashMap<>());
@@ -156,6 +152,7 @@ public final class Membership {
         }
     }
 
+    // Builds and stores symmetric DH MAC keys for client-replica communication using ECDH
     public static void buildDHClientKeys(String clientId, PrivateKey clientPrivKey) throws Exception {
         System.out.println("Building DH MAC keys for client " + clientId);
         Map<String, byte[]> clientKeys = DH_MAC_KEYS.computeIfAbsent(clientId, k -> new ConcurrentHashMap<>());
@@ -165,9 +162,9 @@ public final class Membership {
             String replicaId = entry.getKey();
             System.out.println("Processing replica " + replicaId + " for client " + clientId);
 
-            // Skip client keys (only process replica keys)
+            // Skip non-replica entries
             if (!HOSTS.containsKey(replicaId)) {
-                continue;  // Skip non-replica entries
+                continue;  
             }
 
             PublicKey replicaPublicKey = entry.getValue();
@@ -181,32 +178,19 @@ public final class Membership {
         }
     }
 
-    /**
-     * Returns the ECDH-derived symmetric MAC key for communicating with {@code peerId},
-     * as seen from {@code myId}'s perspective.
-     *
-     * @return derived key bytes, or {@code null} if {@link #buildDHMacKeys} has not been called
-     */
+    // Retrieves the ECDH-derived symmetric MAC key for communication between two IDs
     public static byte[] getDHMacKey(String myId, String peerId) {
         Map<String, byte[]> myKeys = DH_MAC_KEYS.get(myId);
         if (myKeys == null) return null;
         return myKeys.get(peerId);
     }
 
-    // -------------------------------------------------------------------------
-    // Threshold RSA key management
-    // -------------------------------------------------------------------------
-
-    /**
-     * Load the shared RSA group (public) key from disk.
-     */
+    // Loads the shared RSA group (public) key from a file.
     public static void loadThresholdGroupKey(String path) throws IOException {
         THRESHOLD_GROUP_KEY = ThresholdCrypto.loadGroupKey(path);
     }
 
-    /**
-     * Load this replica's RSA private key share from disk.
-     */
+    // Loads the RSA private key share of a replica from a file.
     public static void loadThresholdKeyShare(String replicaId, String path) throws IOException {
         if (THRESHOLD_GROUP_KEY == null)
             throw new IOException("loadThresholdGroupKey must be called before loadThresholdKeyShare");

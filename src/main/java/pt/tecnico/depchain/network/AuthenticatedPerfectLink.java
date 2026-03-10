@@ -13,20 +13,14 @@ import pt.tecnico.depchain.membership.Membership;
 /**
  * AuthenticatedPerfectLink: top-most network layer.
  *
- * Adds HMAC + ECDSA authentication on top of {@link PerfectLink}. Only
+ * Adds HMAC + ECDSA authentication on top of PerfectLink. Only
  * messages whose MAC and signature both verify are delivered to the caller.
- * ACKs are also authenticated and verified here; lower layers treat them as
- * opaque {@link Message} objects.
+ * ACKs are also authenticated and verified here.
  *
- * Layer stack (top → bottom):
  *   AuthenticatedPerfectLink  ← auth (HMAC + ECDSA)
- *       └─ PerfectLink        ← de-duplication (replay detection)
+ *       └─ PerfectLink        ← de-duplication 
  *           └─ StubbornLink   ← retry loop until ACK
  *               └─ FairLossLink ← raw UDP send / receive
- *
- * Properties:
- *  - Authenticated perfect delivery: messages are delivered if and only if
- *    they were sent by the claimed sender and have not been replayed.
  */
 public final class AuthenticatedPerfectLink {
     private final PerfectLink pl;
@@ -37,10 +31,6 @@ public final class AuthenticatedPerfectLink {
         this.fll = fll;
     }
 
-    /**
-     * Convenience factory: builds the full
-     * FairLossLink → StubbornLink → PerfectLink → APL chain with defaults.
-     */
     public static AuthenticatedPerfectLink createDefault() {
         FairLossLink fll = new FairLossLink();
         StubbornLink sl = new StubbornLink(fll);
@@ -48,10 +38,8 @@ public final class AuthenticatedPerfectLink {
         return new AuthenticatedPerfectLink(pl, fll);
     }
 
-    // -------------------------------------------------------------------------
-    // Pure (stateless) helpers: kept static; used directly by tests
-    // -------------------------------------------------------------------------
 
+    // Constructs the payload bytes by combining the sender ID, sequence number, and content
     public static byte[] payloadBytes(String senderId, long seq, byte[] content) {
         String header = senderId + "|" + Long.toUnsignedString(seq) + "|";
         byte[] hb = header.getBytes(StandardCharsets.UTF_8);
@@ -62,6 +50,7 @@ public final class AuthenticatedPerfectLink {
         return out;
     }
 
+    // Creates a data message with content, sequence number, sender ID, MAC, and signature
     public static Message createDataMessage(byte[] content, long seq, String senderId, byte[] mac, byte[] sig) {
         return Message.newBuilder()
             .setMsg(ByteString.copyFrom(content))
@@ -74,6 +63,7 @@ public final class AuthenticatedPerfectLink {
             .build();
     }
 
+    // Creates an ACK message with the sender ID, sequence number, MAC, and signature
     public static Message createAckMessage(String senderId, long ackSeq, byte[] mac, byte[] sig) {
         return Message.newBuilder()
             .setMsg(ByteString.EMPTY)
@@ -86,6 +76,7 @@ public final class AuthenticatedPerfectLink {
             .build();
     }
 
+    // Builds an authenticated data message with HMAC and ECDSA signature
     public static Message buildAuthenticatedMessage(byte[] content, long seq, String senderId, PrivateKey sk,
                                                     byte[] dhMacKey) throws Exception {
         byte[] payload = payloadBytes(senderId, seq, content);
@@ -94,19 +85,8 @@ public final class AuthenticatedPerfectLink {
         return createDataMessage(content, seq, senderId, mac, sig);
     }
 
-    // -------------------------------------------------------------------------
-    // Instance methods
-    // -------------------------------------------------------------------------
-
-    /**
-     * Send {@code content} to {@code host:port} with authenticated retries.
-     *
-     * Builds an authenticated message (HMAC + ECDSA), hands it to
-     * {@link PerfectLink#pSend} (which drives the {@link StubbornLink} retry
-     * loop), then verifies the HMAC and signature on the returned ACK.
-     *
-     * @return {@code true} if an authenticated ACK was received before retries ran out
-     */
+    // Builds an authenticated message, hands it to PerfectLink#pSend which drives the 
+    // StubbornLink retry loop, then verifies the HMAC and signature on the returned ACK.
     public boolean aplSend(String host, int port, byte[] content, String senderId, PrivateKey sk, int timeoutMs)
         throws Exception {
         long seq = SequenceManager.next(senderId);
@@ -137,17 +117,8 @@ public final class AuthenticatedPerfectLink {
         }
     }
 
-    /**
-     * Block on {@code listenPort} until one valid, authenticated, non-replayed
-     * message arrives, send back an authenticated ACK, and return the message.
-     *
-     * Flow:
-     *  1. {@link PerfectLink#pDeliver} → raw receive + replay check
-     *  2. Verify HMAC + ECDSA signature on the data message
-     *  3. Build authenticated ACK and send it one-shot via {@link FairLossLink}
-     *     (no retry: if the ACK is lost the sender's StubbornLink retransmits
-     *     the data message, which triggers a fresh ACK)
-     */
+    // Block on listenPort until one valid, authenticated, non-replayed
+    // message arrives, send back an authenticated ACK, and return the message.
     public Message aplReceive(DatagramSocket socket, String myId, PrivateKey mySk) throws Exception {
         StubbornLink.Received received = pl.pDeliver(socket, myId);  // replay-checked
         Message msg = received.msg();
@@ -162,7 +133,7 @@ public final class AuthenticatedPerfectLink {
         boolean sigOk = CryptoUtils.verify(payload, msg.getSignature().toByteArray(), pk);
         if (!macOk || !sigOk) throw new SecurityException("auth failed");
 
-        // Send authenticated ACK back one-shot to the sender's address/port
+        // Send authenticated ACK back to the sender's address/port
         long ackSeq = msg.getSeq();
         byte[] ackPayload = payloadBytes(myId, ackSeq, ByteString.EMPTY.toByteArray());
         byte[] ackMac = CryptoUtils.hmac(ackPayload, dhMacKey);
@@ -174,16 +145,13 @@ public final class AuthenticatedPerfectLink {
         return msg;
     }
 
-    // -------------------------------------------------------------------------
-    // Backward-compatible static shims
-    // (HotStuffImpl and NetworkReliabilityTest call these directly)
-    // -------------------------------------------------------------------------
-
+    // Backward-compatible static function
     public static boolean sendWithAck(String host, int port, byte[] content, String senderId, PrivateKey sk,
                                       int timeoutMs) throws Exception {
         return createDefault().aplSend(host, port, content, senderId, sk, timeoutMs);
     }
 
+    // Backward-compatible static function
     public static Message receiveAndAck(DatagramSocket socket, String myId, PrivateKey mySk) throws Exception {
         return createDefault().aplReceive(socket, myId, mySk);
     }
