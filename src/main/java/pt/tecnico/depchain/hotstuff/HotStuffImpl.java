@@ -25,7 +25,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public class HotStuffImpl {
 
     private final List<Node> ledger = Collections.synchronizedList(new ArrayList<>());
-    private final Map<String, Set<MSG>> votes = new ConcurrentHashMap<>();
     private final Map<String, MSG> messages = new ConcurrentHashMap<>();
     private final Map<String, Node> blocksById = new ConcurrentHashMap<>();
     private final AtomicInteger curRound = new AtomicInteger(0);
@@ -179,6 +178,11 @@ public class HotStuffImpl {
         // Line 8: verify message from leader(curView)
         if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
             System.err.println("[REPLICA" + id + "] Ignoring PREPARE from non-leader: " + msg.getFrom());
+            return;
+        }
+
+        if (msg.getNode() == null) {
+            System.err.println("[REPLICA" + id + "] Received PREPARE with null node from " + msg.getFrom() + " for view " + msg.getViewNumber());
             return;
         }
 
@@ -500,6 +504,8 @@ public class HotStuffImpl {
         curRound.incrementAndGet();
         int newView = curRound.get();
 
+        cleanupView(oldView);
+
         // Reset (not double) timeout on a successful completion
         resetTimeout();
         System.out.println("[VIEW-CHANGE" + id + "] Successful decide, advancing from view " + oldView + " to view " + newView);
@@ -521,20 +527,38 @@ public class HotStuffImpl {
             curRound.incrementAndGet();
             int newView = curRound.get();
 
+            cleanupView(oldView);
+
             // Increment the interrupt token to invalidate ongoing operations
             interruptToken.incrementAndGet();
 
             // Double the timeout duration (exponential backoff)
             currentTimeoutMs = Math.min(currentTimeoutMs * 2, MAX_TIMEOUT_MS);
-            System.out.println("[VIEW-CHANGE" + id + "] Moving from view " + oldView + " to view " + newView + 
+            System.out.println("[VIEW-CHANGE" + id + "] Moving from view " + oldView + " to view " + newView +
                             ". Next timeout duration: " + currentTimeoutMs + "ms");
 
-        // In a new view, replicas wait for the PREPARE message from the new leader
-        updateExpectedLeaderMessage(PHASE_PREPARE, newView);
-        
-        // Send NEW_VIEW message to leader of next view
-        sendNewViewMessage();
+            // In a new view, replicas wait for the PREPARE message from the new leader
+            updateExpectedLeaderMessage(PHASE_PREPARE, newView);
+
+            // Send NEW_VIEW message to leader of next view
+            sendNewViewMessage();
         }
+    }
+
+    /**
+     * Removes all per-view state accumulated during {@code view}.
+     * Called at the start of every view transition (both success and timeout).
+     */
+    private void cleanupView(int view) {
+        // Remove point-to-point messages from this view
+        messages.keySet().removeIf(k -> k.contains("_" + view));
+        // Remove NEW_VIEW vote collection for this view
+        newViewVotes.remove(view);
+        // Remove leader-guard entry for this view
+        activeLeaderViews.remove(view);
+        // Remove stored proposal for this view (handles timed-out views not cleaned by decidePhase)
+        storedProposals.remove(view);
+        System.out.println("[VIEW-CHANGE" + id + "] Cleaned up state for view " + view);
     }
 
     /**
@@ -695,6 +719,10 @@ public class HotStuffImpl {
      * Check if a proposal is safe to vote for, based on the lockedQC.
      */
     private boolean safeNode(Node node, QuorumCertificate qc) {
+        if (node == null) {
+            System.err.println("[DEBUG" + id + "] safeNode: node is null. Rejecting.");
+            return false;
+        }
         if (lockedQC == null || lockedQC.getNode() == null) {
             System.out.println("[DEBUG" + id + "] safeNode: No lockedQC or lockedQC.node is null. Node is safe.");
             return true;
