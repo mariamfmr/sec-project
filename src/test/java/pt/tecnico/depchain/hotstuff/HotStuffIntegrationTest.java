@@ -269,4 +269,75 @@ class HotStuffIntegrationTest {
 					"Committed command mismatch on replica " + r.getId());
 		}
 	}
+
+	/**
+	 * T5 — Fault tolerance: one replica killed after the first request.
+	 *
+	 * After the first client request is successfully committed, one replica is
+	 * killed. The system should still process a second client request successfully.
+	 */
+	@Test
+	@Order(5)
+	void testFaultTolerance_ReplicaKilledAfterFirstRequest() throws Exception {
+		// Start all 4 replicas
+		HotStuffImpl r1 = startReplica("replica1", PORTS[0]);
+		HotStuffImpl r2 = startReplica("replica2", PORTS[1]);
+		HotStuffImpl r3 = startReplica("replica3", PORTS[2]);
+		HotStuffImpl r4 = startReplica("replica4", PORTS[3]);
+		List<HotStuffImpl> allReplicas = List.of(r1, r2, r3, r4);
+
+		// First client request
+		Thread firstRequestThread = new Thread(() -> {
+			try {
+				r1.preparePhase("FirstRequest", 3000);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}, "first-request");
+		firstRequestThread.setDaemon(true);
+		firstRequestThread.start();
+
+		// Wait for the first request to be committed
+		boolean firstCommitted = awaitCommit(allReplicas, 30);
+		assertTrue(firstCommitted, "All 4 replicas should commit the first request");
+
+		for (HotStuffImpl r : allReplicas) {
+			List<Node> ledger = r.getLedger();
+			assertEquals(1, ledger.size(),
+					"Ledger of " + r.getId() + " should have exactly one committed entry after the first request");
+			assertEquals("FirstRequest", ledger.get(0).getCommand(),
+					"Committed command mismatch on replica " + r.getId() + " after the first request");
+		}
+
+		// Kill one replica (e.g., replica4)
+		MainLoop replica4Loop = activeLoops.get(3); // Assuming replica4 is the 4th in the list
+		replica4Loop.stop();
+		System.out.println("REPLICA4 STOPPED to simulate failure after first request");
+		replica4Loop.awaitTermination(3, TimeUnit.SECONDS);
+		activeLoops.remove(replica4Loop);
+
+		// Second client request
+		Thread secondRequestThread = new Thread(() -> {
+			try {
+				r1.preparePhase("SecondRequest", 6000);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}, "second-request");
+		secondRequestThread.setDaemon(true);
+		secondRequestThread.start();
+
+		// Wait for the second request to be committed
+		List<HotStuffImpl> remainingReplicas = List.of(r1, r2, r3); // Exclude replica4
+		boolean secondCommitted = awaitCommit(remainingReplicas, 30);
+		assertTrue(secondCommitted, "Remaining 3 replicas should commit the second request");
+
+		for (HotStuffImpl r : remainingReplicas) {
+			List<Node> ledger = r.getLedger();
+			assertEquals(2, ledger.size(),
+					"Ledger of " + r.getId() + " should have exactly two committed entries after the second request");
+			assertEquals("SecondRequest", ledger.get(1).getCommand(),
+					"Committed command mismatch on replica " + r.getId() + " after the second request");
+		}
+	}
 }

@@ -85,7 +85,7 @@ public class MSG implements Serializable {
                 ", nodeId='" + (node != null ? node.getId() : "null") + '\'' +
                 ", viewNumber=" + viewNumber +
                 ", justification=" + justification +
-                ", partialSignature=" + (partialSignature != null ? CryptoUtils.bytesToHex(partialSignature) : "null") +
+                ", partialSignature=" + (partialSignature != null ? CryptoUtils.bytesToHex(partialSignature).substring(0, 10) + "..." : "null") +
                 '}';
     }
 }
