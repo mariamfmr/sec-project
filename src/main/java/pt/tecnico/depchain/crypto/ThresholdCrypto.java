@@ -14,29 +14,14 @@ import threshsig.SigShare;
  * Utility class for Shoup threshold RSA signatures.
  *
  * GroupKey and KeyShare are not Serializable, so we serialise their fields
- * manually with DataOutputStream, using reflection for:
- *   - KeyShare.groupVerifier (private, no getter)
- *   - threshsig.Verifier construction (package-private class)
- *
- * SigShare wire format preserves the full Verifier so SigShare.verify()
- * can run its proof-of-knowledge check (CHECKVERIFIER) on each share.
+ * manually with DataOutputStream.
  */
 public final class ThresholdCrypto {
     private static final int RSA_BIT_LENGTH = 1024;
 
     private ThresholdCrypto() {}
 
-    // -------------------------------------------------------------------------
-    // Key generation
-    // -------------------------------------------------------------------------
-
-    /**
-     * Generate a (k-of-n) RSA threshold keypair.
-     *
-     * @param k minimum number of shares needed to produce a valid signature
-     * @param n total number of shares (one per replica)
-     * @return [0] = GroupKey, [1..n] = KeyShare for each replica
-     */
+    // Generate a (k-of-n) RSA threshold keypair.
     public static Object[] generateKeys(int k, int n) throws Exception {
         Dealer dealer = new Dealer(RSA_BIT_LENGTH);
         dealer.generateKeys(k, n);
@@ -49,13 +34,9 @@ public final class ThresholdCrypto {
         return result;
     }
 
-    // -------------------------------------------------------------------------
-    // GroupKey disk serialisation
-    // Format: k (int), l (int), e (BigInt), n (BigInt)
-    // GroupKey(k, l, keysize, v, e, n) — keysize and v are unused by the class
-    // -------------------------------------------------------------------------
-
+    // GroupKey serialisation with format: k (int), l (int), e (BigInt), n (BigInt)
     public static void saveGroupKey(GroupKey gk, String path) throws IOException {
+        // GroupKey(k, l, keysize, v, e, n) but keysize and v are unused
         try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(path))) {
             dos.writeInt(gk.getK());
             dos.writeInt(gk.getL());
@@ -64,6 +45,7 @@ public final class ThresholdCrypto {
         }
     }
 
+    // Loads a GroupKey from a file via deserialization.
     public static GroupKey loadGroupKey(String path) throws IOException {
         try (DataInputStream dis = new DataInputStream(new FileInputStream(path))) {
             int k = dis.readInt();
@@ -74,17 +56,12 @@ public final class ThresholdCrypto {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // KeyShare disk serialisation
-    // Format: id (int), secret (BigInt), verifier (BigInt), groupVerifier (BigInt)
-    // n and delta (= l!) are recomputed from the GroupKey at load time.
-    // groupVerifier has no public getter — accessed via reflection.
-    // -------------------------------------------------------------------------
-
+    // KeyShare serialisation with format: id (int), secret (BigInt), verifier (BigInt), groupVerifier (BigInt)
     public static void saveKeyShare(KeyShare ks, String path) throws IOException {
         try {
             Field gvField = KeyShare.class.getDeclaredField("groupVerifier");
             gvField.setAccessible(true);
+            // groupVerifier has no public getter so it's accessed via reflection.
             BigInteger groupVerifier = (BigInteger)gvField.get(ks);
             try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(path))) {
                 dos.writeInt(ks.getId());
@@ -97,8 +74,9 @@ public final class ThresholdCrypto {
         }
     }
 
-    /** Requires the GroupKey to recompute n and delta (= l!). */
+    // Loads a KeyShare from a file using deserialization and a GroupKey.
     public static KeyShare loadKeyShare(String path, GroupKey gk) throws IOException {
+        // Requires the GroupKey to recompute n and delta
         try (DataInputStream dis = new DataInputStream(new FileInputStream(path))) {
             int id = dis.readInt();
             BigInteger secret = readBigInt(dis);
@@ -112,20 +90,11 @@ public final class ThresholdCrypto {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Signing and combination
-    // -------------------------------------------------------------------------
-
-    /**
-     * Produce a partial signature (SigShare) for the given message bytes.
-     */
+    // Produce a partial signature (SigShare) for the given message bytes.
     public static SigShare sign(byte[] message, KeyShare share) { return share.sign(message); }
 
-    /**
-     * Validate k SigShares and pack them into a byte[] for QC storage.
-     * Uses SigShare.verify() (the actual combine+verify in the library).
-     * Throws if the shares are invalid or insufficient.
-     */
+    
+    // Combines and validates k SigShares into a single signature for QC storage.
     public static byte[] combine(byte[] message, SigShare[] shares, GroupKey groupKey) throws Exception {
         boolean ok = SigShare.verify(message, shares, groupKey.getK(), groupKey.getL(), groupKey.getModulus(),
                                      groupKey.getExponent());
@@ -133,44 +102,42 @@ public final class ThresholdCrypto {
         return packShares(shares);
     }
 
-    /**
-     * Like {@link #combine} but tolerates up to one invalid share by trying all
-     * k-sized subsets of {@code candidates} and returning the first that verifies.
-     *
-     * With n=4, f=1, k=3 there are at most C(4,3)=4 subsets to try, so this is
-     * cheap. If no valid k-subset exists the method throws.
-     */
+    // Combines the first valid k-sized subset of SigShares into a single signature, tolerating up to f invalid shares.
+    // Exhaustively tries all C(n, k) subsets of size k and returns the first valid combination or throws if none exist.
     public static byte[] combineFirstValid(byte[] message, SigShare[] candidates, GroupKey groupKey) throws Exception {
         int k = groupKey.getK();
-        if (candidates.length < k) {
-            throw new Exception("Not enough shares: need " + k + ", have " + candidates.length);
+        int n = candidates.length;
+        if (n < k) {
+            throw new Exception("Not enough shares: need " + k + ", have " + n);
         }
         // Fast path: only one possible combination
-        if (candidates.length == k) {
+        if (n == k) {
             return combine(message, candidates, groupKey);
         }
-        // Try each candidate subset by excluding one share at a time.
-        // One exclusion will succeed when exactly one share is Byzantine-faulty.
+        // Enumerate all C(n, k) subsets using the standard next-combination algorithm.
+        // This tolerates up to (n - k) = f Byzantine-faulty shares.
+        int[] indices = new int[k];
+        for (int i = 0; i < k; i++) indices[i] = i;
         Exception lastFailure = null;
-        for (int exclude = 0; exclude < candidates.length; exclude++) {
-            SigShare[] subset = new SigShare[candidates.length - 1];
-            int j = 0;
-            for (int i = 0; i < candidates.length; i++) {
-                if (i != exclude) subset[j++] = candidates[i];
-            }
-            if (subset.length < k) continue;
+        while (true) {
+            SigShare[] subset = new SigShare[k];
+            for (int i = 0; i < k; i++) subset[i] = candidates[indices[i]];
             try {
                 return combine(message, subset, groupKey);
             } catch (Exception e) {
                 lastFailure = e;
             }
+            // Advance to the next k-combination
+            int i = k - 1;
+            while (i >= 0 && indices[i] == i + n - k) i--;
+            if (i < 0) break;
+            indices[i]++;
+            for (int j = i + 1; j < k; j++) indices[j] = indices[j - 1] + 1;
         }
-        throw new Exception("No valid k-subset found among " + candidates.length + " candidates", lastFailure);
+        throw new Exception("No valid k-subset found among " + n + " candidates", lastFailure);
     }
 
-    /**
-     * Verify a packed set of SigShares (as stored in a QC) against the group public key.
-     */
+    // Verify a packed set of SigShares (as stored in a QC) against the group public key.
     public static boolean verify(byte[] message, byte[] packedShares, GroupKey groupKey) {
         try {
             SigShare[] shares = unpackShares(packedShares);
@@ -181,14 +148,10 @@ public final class ThresholdCrypto {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // SigShare wire serialisation
-    // Format: id (int), sig (BigInt), z (BigInt), c (BigInt),
+    // SigShare serialisation with format: id (int), sig (BigInt), z (BigInt), c (BigInt),
     //         shareVerifier (BigInt), groupVerifier (BigInt)
-    // Verifier is package-private so we access its fields via reflection.
-    // -------------------------------------------------------------------------
-
     public static byte[] sigShareToBytes(SigShare share) throws IOException {
+        // Verifier is package-private so we access its fields via reflection.
         try {
             Field verField = SigShare.class.getDeclaredField("sigVerifier");
             verField.setAccessible(true);
@@ -220,6 +183,7 @@ public final class ThresholdCrypto {
         }
     }
 
+    // Deserializes a SigShare from a byte array using deserialization.
     public static SigShare sigShareFromBytes(byte[] bytes) throws IOException {
         DataInputStream dis = new DataInputStream(new ByteArrayInputStream(bytes));
         int id = dis.readInt();
@@ -248,11 +212,7 @@ public final class ThresholdCrypto {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Pack / unpack SigShare[] to/from a single byte[] (QC storage)
-    // Each entry: length (int) + sigShareToBytes output
-    // -------------------------------------------------------------------------
-
+    // Packs array of SigShares to a single byte array (QC storage)
     private static byte[] packShares(SigShare[] shares) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream dos = new DataOutputStream(baos);
@@ -265,6 +225,7 @@ public final class ThresholdCrypto {
         return baos.toByteArray();
     }
 
+    // Unpacks a byte array into an array of SigShares.
     private static SigShare[] unpackShares(byte[] data) throws IOException {
         DataInputStream dis = new DataInputStream(new ByteArrayInputStream(data));
         int count = dis.readInt();
@@ -278,16 +239,14 @@ public final class ThresholdCrypto {
         return shares;
     }
 
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
-
+    // Writes a BigInteger to a DataOutputStream
     private static void writeBigInt(DataOutputStream dos, BigInteger bi) throws IOException {
         byte[] b = bi.toByteArray();
         dos.writeInt(b.length);
         dos.write(b);
     }
 
+    // Reads a BigInteger from a DataInputStream
     private static BigInteger readBigInt(DataInputStream dis) throws IOException {
         int len = dis.readInt();
         byte[] b = new byte[len];
@@ -295,6 +254,7 @@ public final class ThresholdCrypto {
         return new BigInteger(b);
     }
 
+    // Computes the factorial of an integer
     private static BigInteger factorial(int l) {
         BigInteger x = BigInteger.ONE;
         for (int i = 1; i <= l; i++) x = x.multiply(BigInteger.valueOf(i));

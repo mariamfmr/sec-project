@@ -6,6 +6,10 @@ import java.security.PublicKey;
 import java.util.Scanner;
 import pt.tecnico.depchain.membership.Membership;
 
+/**
+ * ClientMain is the entry point for the client application. 
+ * It initializes the client, connects to a replica, and allows the user to send commands.
+ */
 public class ClientMain {
     private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
     private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys/";
@@ -32,30 +36,30 @@ public class ClientMain {
         Membership.buildDHClientKeys(clientId, sk);
 
         try (DepChainClient client = new DepChainClient(clientId, new KeyPair(pk, sk));
-             Scanner scanner = new Scanner(System.in)) {
+            Scanner scanner = new Scanner(System.in)) {
             client.listenForReplies();
 
-            System.out.println("Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
+            System.out.println("[Client] Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
 
             while (true) {
                 System.out.print("> ");
                 String command = scanner.nextLine().trim();
 
                 if (command.equalsIgnoreCase("exit")) {
-                    System.out.println("Exiting client...");
+                    System.out.println("[Client] Exiting client...");
                     break;
                 }
 
                 if (command.isEmpty()) {
-                    System.out.println("Command cannot be empty. Please try again.");
+                    System.out.println("[Client] Command cannot be empty. Please try again.");
                     continue;
                 }
 
                 try {
                     String requestId = client.append(command, 15_000);
-                    System.out.println("Request committed: " + requestId);
+                    System.out.println("[Client] Request committed: " + requestId);
                 } catch (Exception e) {
-                    System.err.println("Error sending command: " + e.getMessage());
+                    System.err.println("[Client] Error sending command: " + e.getMessage());
                 }
             }
         }
