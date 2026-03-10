@@ -10,6 +10,7 @@ import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Integration tests for the HotStuff consensus protocol.
@@ -35,13 +36,16 @@ class HotStuffIntegrationTest {
 	private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
 
 	private static final String[] IDS = { "replica1", "replica2", "replica3", "replica4" };
-	private static final int[] PORTS = { 9001, 9002, 9003, 9004 };
+	private static final AtomicInteger NEXT_PORT_BASE = new AtomicInteger(20000);
+	private int[] ports;
 
 	/**
 	 * Active MainLoops started by the current test — stopped in @AfterEach so
 	 * UDP ports are released before the next test binds them.
 	 */
 	private final List<MainLoop> activeLoops = new ArrayList<>();
+	private final List<HotStuffImpl> activeReplicas = new ArrayList<>();
+	private final List<Thread> activeThreads = new ArrayList<>();
 
 	// -----------------------------------------------------------------------
 	// Lifecycle
@@ -67,19 +71,45 @@ class HotStuffIntegrationTest {
 	}
 
 	/**
+	 * Assign fresh ports per test and update membership so old in-flight packets
+	 * from previous tests cannot hit new replicas.
+	 */
+	@BeforeEach
+	void setupPorts() {
+		int base = NEXT_PORT_BASE.addAndGet(10);
+		ports = new int[] { base, base + 1, base + 2, base + 3 };
+		for (int i = 0; i < IDS.length; i++) {
+			Membership.register(IDS[i], "localhost", ports[i]);
+		}
+	}
+
+	/**
 	 * Stop every MainLoop started by the current test and wait for its executor
 	 * threads to actually finish before returning, so UDP ports are fully
 	 * released before the next test binds them.
 	 */
 	@AfterEach
 	void teardown() throws InterruptedException {
+		for (Thread t : activeThreads) {
+			t.interrupt();
+		}
+		for (Thread t : activeThreads) {
+			t.join(2000);
+		}
+
+		for (HotStuffImpl replica : activeReplicas) {
+			replica.shutdown();
+		}
 		for (MainLoop ml : activeLoops) {
 			ml.stop();
 		}
 		for (MainLoop ml : activeLoops) {
 			ml.awaitTermination(3, TimeUnit.SECONDS);
 		}
+		activeThreads.clear();
+		activeReplicas.clear();
 		activeLoops.clear();
+		Thread.sleep(100);
 	}
 
 	// -----------------------------------------------------------------------
@@ -100,10 +130,39 @@ class HotStuffIntegrationTest {
 		Thread t = new Thread(ml, "mainloop-" + id);
 		t.setDaemon(true);
 		t.start();
+		activeReplicas.add(hs);
 		activeLoops.add(ml);
 
 		Thread.sleep(300); // let the socket bind before sending messages
 		return hs;
+	}
+
+	private Thread startAsync(String name, ThrowingRunnable action) {
+		Thread t = new Thread(() -> {
+			try {
+				action.run();
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}, name);
+		t.setDaemon(true);
+		t.start();
+		activeThreads.add(t);
+		return t;
+	}
+
+	@FunctionalInterface
+	private interface ThrowingRunnable {
+		void run() throws Exception;
+	}
+
+	private MainLoop findActiveLoop(String replicaId) {
+		for (MainLoop loop : activeLoops) {
+			if (loop.getHotStuff().getId().equals(replicaId)) {
+				return loop;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -157,23 +216,15 @@ class HotStuffIntegrationTest {
 	@Test
 	@Order(1)
 	void testHappyPathOneRound() throws Exception {
-		HotStuffImpl r1 = startReplica("replica1", PORTS[0]);
-		HotStuffImpl r2 = startReplica("replica2", PORTS[1]);
-		HotStuffImpl r3 = startReplica("replica3", PORTS[2]);
-		HotStuffImpl r4 = startReplica("replica4", PORTS[3]);
+		HotStuffImpl r1 = startReplica("replica1", ports[0]);
+		HotStuffImpl r2 = startReplica("replica2", ports[1]);
+		HotStuffImpl r3 = startReplica("replica3", ports[2]);
+		HotStuffImpl r4 = startReplica("replica4", ports[3]);
 		List<HotStuffImpl> all = List.of(r1, r2, r3, r4);
 
 		// preparePhase is blocking — run it on a daemon thread so the test
 		// thread can poll the ledgers concurrently.
-		Thread leaderThread = new Thread(() -> {
-			try {
-				r1.preparePhase("Bootstrap command", 3000);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}, "leader-bootstrap");
-		leaderThread.setDaemon(true);
-		leaderThread.start();
+		startAsync("leader-bootstrap", () -> r1.preparePhase("Bootstrap command", 3000));
 
 		boolean committed = awaitCommit(all, 30);
 		assertTrue(committed, "All 4 replicas should commit within 30 seconds");
@@ -258,23 +309,17 @@ class HotStuffIntegrationTest {
 	@Test
 	@Order(4)
 	void testFaultTolerance_OneReplicaUnreachable() throws Exception {
-		HotStuffImpl r1 = startReplica("replica1", PORTS[0]);
-		HotStuffImpl r2 = startReplica("replica2", PORTS[1]);
-		HotStuffImpl r3 = startReplica("replica3", PORTS[2]);
+		HotStuffImpl r1 = startReplica("replica1", ports[0]);
+		HotStuffImpl r2 = startReplica("replica2", ports[1]);
+		HotStuffImpl r3 = startReplica("replica3", ports[2]);
 		// replica4 (port 9004) deliberately not started.
 		List<HotStuffImpl> running = List.of(r1, r2, r3);
 
-		Thread leaderThread = new Thread(() -> {
-			try {
-				// Short timeout per message so failed retries to replica4 don't
-				// stall the test for too long.
-				r1.preparePhase("FaultTest", 100);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}, "leader-fault");
-		leaderThread.setDaemon(true);
-		leaderThread.start();
+		startAsync("leader-fault", () -> {
+			// Short timeout per message so failed retries to replica4 don't
+			// stall the test for too long.
+			r1.preparePhase("FaultTest", 100);
+		});
 
 		boolean committed = awaitCommit(running, 30);
 		assertTrue(committed,
@@ -299,22 +344,14 @@ class HotStuffIntegrationTest {
 	@Order(5)
 	void testFaultTolerance_ReplicaKilledAfterFirstRequest() throws Exception {
 		// Start all 4 replicas
-		HotStuffImpl r1 = startReplica("replica1", PORTS[0]);
-		HotStuffImpl r2 = startReplica("replica2", PORTS[1]);
-		HotStuffImpl r3 = startReplica("replica3", PORTS[2]);
-		HotStuffImpl r4 = startReplica("replica4", PORTS[3]);
+		HotStuffImpl r1 = startReplica("replica1", ports[0]);
+		HotStuffImpl r2 = startReplica("replica2", ports[1]);
+		HotStuffImpl r3 = startReplica("replica3", ports[2]);
+		HotStuffImpl r4 = startReplica("replica4", ports[3]);
 		List<HotStuffImpl> allReplicas = List.of(r1, r2, r3, r4);
 
 		// First client request
-		Thread firstRequestThread = new Thread(() -> {
-			try {
-				r1.preparePhase("FirstRequest", 3000);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}, "first-request");
-		firstRequestThread.setDaemon(true);
-		firstRequestThread.start();
+		startAsync("first-request", () -> r1.preparePhase("FirstRequest", 3000));
 
 		// Wait for the first request to be committed
 		boolean firstCommitted = awaitCommit(allReplicas, 30);
@@ -341,16 +378,10 @@ class HotStuffIntegrationTest {
 		activeLoops.remove(replica4Loop);
 
 		// Second client request
-		Thread secondRequestThread = new Thread(() -> {
-			try {
-				// Keep per-send timeout short so retries to the crashed replica do not block the healthy quorum path.
-				r2.preparePhase("SecondRequest", 100);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}, "second-request");
-		secondRequestThread.setDaemon(true);
-		secondRequestThread.start();
+		startAsync("second-request", () -> {
+			// Keep per-send timeout short so retries to the crashed replica do not block the healthy quorum path.
+			r2.preparePhase("SecondRequest", 100);
+		});
 
 		// Wait for the second request to be committed
 		List<HotStuffImpl> remainingReplicas = List.of(r1, r2, r3); // Exclude replica4
@@ -363,6 +394,60 @@ class HotStuffIntegrationTest {
 					"Ledger of " + r.getId() + " should have exactly two committed entries after the second request");
 			assertEquals("SecondRequest", ledger.get(1).getCommand(),
 					"Committed command mismatch on replica " + r.getId() + " after the second request");
+		}
+	}
+
+	/**
+	 * T6 - Fault tolerance: the leader of the first command crashes right after
+	 * command 1 commits.
+	 *
+	 * View 0 leader is replica1. After command 1 commits, replica1 is killed.
+	 * The remaining replicas should move to view 1 (leader replica2) and still
+	 * commit command 2.
+	 */
+	@Test
+	@Order(6)
+	void testFaultTolerance_LeaderDiesAfterFirstCommand() throws Exception {
+		HotStuffImpl r1 = startReplica("replica1", ports[0]);
+		HotStuffImpl r2 = startReplica("replica2", ports[1]);
+		HotStuffImpl r3 = startReplica("replica3", ports[2]);
+		HotStuffImpl r4 = startReplica("replica4", ports[3]);
+		List<HotStuffImpl> allReplicas = List.of(r1, r2, r3, r4);
+
+		startAsync("first-command", () -> r1.preparePhase("FirstCommand", 3000));
+
+		boolean firstCommitted = awaitLedgerSize(allReplicas, 1, 30);
+		assertTrue(firstCommitted,
+				"All 4 replicas should commit the first command before the leader crash");
+
+		boolean movedToViewOne = awaitView(allReplicas, 1, 10);
+		assertTrue(movedToViewOne,
+				"Replicas should advance to view 1 after the first command commit");
+
+		// Crash the first-round leader (replica1).
+		r1.shutdown();
+		MainLoop replica1Loop = findActiveLoop("replica1");
+		assertNotNull(replica1Loop, "Expected replica1 MainLoop to be active before crash");
+		replica1Loop.stop();
+		replica1Loop.awaitTermination(3, TimeUnit.SECONDS);
+		activeLoops.remove(replica1Loop);
+
+		startAsync("second-command", () -> {
+			// In view 1, leader should be replica2.
+			r2.preparePhase("SecondCommand", 100);
+		});
+
+		List<HotStuffImpl> remainingReplicas = List.of(r2, r3, r4);
+		boolean secondCommitted = awaitLedgerSize(remainingReplicas, 2, 30);
+		assertTrue(secondCommitted,
+				"Remaining replicas should commit the second command after leader1 crashes");
+
+		for (HotStuffImpl r : remainingReplicas) {
+			List<Node> ledger = r.getLedger();
+			assertEquals(2, ledger.size(),
+					"Ledger of " + r.getId() + " should have two committed entries");
+			assertEquals("SecondCommand", ledger.get(1).getCommand(),
+					"Committed command mismatch on replica " + r.getId() + " after command 2");
 		}
 	}
 }
