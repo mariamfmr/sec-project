@@ -8,6 +8,7 @@ public final class SequenceManager {
 
     private SequenceManager() {}
 
+    // Returns the next monotonically increasing sequence number for the given sender id.
     public static long next(String id) {
         AtomicLong counter = counters.computeIfAbsent(id, k -> new AtomicLong(0));
         long seq = counter.incrementAndGet();
