@@ -150,8 +150,12 @@ public final class Membership {
     }
 
     public static String getHost(String id) { return HOSTS.get(id); }
+
+    public static String getClientHost(String id) { return CLIENTHOSTS.get(id); }
     
     public static Integer getPort(String id) { return PORTS.get(id); }
+
+    public static Integer getClientPort(String id) { return CLIENTPORTS.get(id); }
 
     public static Map<String, Integer> getReplicaMembersPorts() {
         return new HashMap<>(PORTS);

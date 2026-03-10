@@ -57,6 +57,11 @@ public class HotStuffImpl {
     private static final long MIN_TIMEOUT_MS = 2000; // 2 seconds
     private static final long MAX_TIMEOUT_MS = 60000; // 60 seconds max
 
+    // Replica-side "wait for leader message" tracking
+    private volatile String expectedLeaderMessageType = PHASE_PREPARE;
+
+    private volatile boolean isActive = false; // To control the lifecycle of the replica
+
     // Client requests
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
     private final BlockingQueue<ClientRequest> requestQueue = new LinkedBlockingQueue<>();
@@ -82,6 +87,9 @@ public class HotStuffImpl {
 
         // Process client commands
         startCommandProcessor();
+
+        // Monitor replica-side timeout while waiting for leader messages
+        startReplicaPhaseTimeoutMonitor();
     }
 
     public String getId() {
@@ -167,6 +175,7 @@ public class HotStuffImpl {
         }
 
         System.out.println("[REPLICA] Received PREPARE from leader " + msg.getFrom() + " for node " + msg.getNode().getId());
+        isActive = true; 
 
         // Line 9: if m.node extends from m.justify.node ∧ safeNode(m.node, m.justify)
         // Special case: for genesis (parent == null && justify.node == null), allow extension
@@ -193,6 +202,7 @@ public class HotStuffImpl {
             voteMsg.setPartialSignature(ThresholdCrypto.sigShareToBytes(sigShare));
             
             sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
+            expectedLeaderMessageType = PHASE_PRECOMMIT;
             System.out.println("[REPLICA] Sent PREPARE_VOTE to leader");
         } else {
             System.out.println("[REPLICA] Rejected PREPARE: extension check failed or unsafe node");
@@ -258,6 +268,7 @@ public class HotStuffImpl {
         }
 
         System.out.println("[REPLICA] Received PRE-COMMIT from leader " + msg.getFrom());
+        isActive = true;
 
         // Line 17: prepareQC ← m.justify
         prepareQC = msg.getJustification();
@@ -272,6 +283,7 @@ public class HotStuffImpl {
         voteMsg.setPartialSignature(ThresholdCrypto.sigShareToBytes(sigShare));
         
         sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
+        expectedLeaderMessageType = PHASE_COMMIT;
     }
 
     /**
@@ -333,6 +345,7 @@ public class HotStuffImpl {
         }
 
         System.out.println("[REPLICA] Received COMMIT from leader " + msg.getFrom());
+        isActive = true;
 
         // Line 25: lockedQC ← m.justify
         lockedQC = msg.getJustification();
@@ -347,6 +360,7 @@ public class HotStuffImpl {
         voteMsg.setPartialSignature(ThresholdCrypto.sigShareToBytes(sigShare));
         
         sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
+        expectedLeaderMessageType = PHASE_DECIDE;
     }
 
     /**
@@ -406,6 +420,7 @@ public class HotStuffImpl {
         }
 
         System.out.println("[REPLICA] Received DECIDE from leader " + msg.getFrom() + " for proposal " + msg.getJustification().getNode().getId());
+        isActive = true;
         
         // Line 34: execute new commands through m.justify.node
         ledger.add(msg.getJustification().getNode());
@@ -418,6 +433,9 @@ public class HotStuffImpl {
         }
         
         System.out.println("[REPLICA] Committed proposal to ledger. Ledger size: " + ledger.size());
+
+        // After decide, next expected leader message for subsequent progress is PREPARE
+        expectedLeaderMessageType = PHASE_PREPARE;
         
         // Decision successful - reset timeout to minimum
         resetTimeout();
@@ -443,6 +461,9 @@ public class HotStuffImpl {
         currentTimeoutMs = Math.min(currentTimeoutMs * 2, MAX_TIMEOUT_MS);
         System.out.println("[VIEW-CHANGE] Moving from view " + oldView + " to view " + newView + 
                           ". Next timeout duration: " + currentTimeoutMs + "ms");
+
+        // In a new view, replicas wait for the PREPARE message from the new leader
+        expectedLeaderMessageType = PHASE_PREPARE;
         
         // Send NEW_VIEW message to leader of next view
         sendNewViewMessage();
@@ -471,6 +492,7 @@ public class HotStuffImpl {
         switch (typ) {
             case PHASE_PREPARE:
                 if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
+                    storeMessage(msg);
                     handlePrepare(msg);
                 } else {
                     System.out.println("[REPLICA] Ignoring PREPARE for view " + msg.getViewNumber() + 
@@ -484,6 +506,7 @@ public class HotStuffImpl {
                 break;
             case PHASE_PRECOMMIT:
                 if (matchingMsg(msg, PHASE_PRECOMMIT, curRound.get())) {
+                    storeMessage(msg);
                     handlePreCommit(msg);
                 }
                 break;
@@ -494,6 +517,7 @@ public class HotStuffImpl {
                 break;
             case PHASE_COMMIT:
                 if (matchingMsg(msg, PHASE_COMMIT, curRound.get())) {
+                    storeMessage(msg);
                     handleCommit(msg);
                 }
                 break;
@@ -504,6 +528,7 @@ public class HotStuffImpl {
                 break;
             case PHASE_DECIDE:
                 if (matchingMsg(msg, PHASE_DECIDE, curRound.get())) {
+                    storeMessage(msg);
                     handleDecide(msg);
                 }
                 break;
@@ -632,6 +657,43 @@ public class HotStuffImpl {
         return quorumMessages;
     }
 
+    /**
+     * Replica-side wait for a single leader message with timeout.
+     * Returns null on timeout.
+     */
+    private MSG waitForMessage(String type, int viewNumber, long timeoutMs) {
+        long startTime = System.currentTimeMillis();
+        String expectedLeader = currentLeaderId(viewNumber);
+
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            synchronized (messages) {
+                Iterator<Map.Entry<String, MSG>> iterator = messages.entrySet().iterator();
+                while (iterator.hasNext()) {
+                    Map.Entry<String, MSG> entry = iterator.next();
+                    MSG msg = entry.getValue();
+                    if (matchingMsg(msg, type, viewNumber) && expectedLeader.equals(msg.getFrom())) {
+                        System.out.println("[REPLICA-WAIT] Received expected leader message " + type +
+                                        " for view " + viewNumber);
+                        iterator.remove(); // Remove the message after processing
+                        return msg;
+                    }
+                }
+            }
+
+            try {
+                Thread.sleep(10); // Avoid busy wait
+            } catch (InterruptedException e) {
+                System.out.println("[REPLICA-WAIT] Interrupted while waiting for " + type);
+                return null;
+            }
+        }
+
+        System.out.println("[TIMEOUT] Replica timeout while waiting for leader message " + type +
+                        " in view " + viewNumber);
+        return null;
+    }
+
+
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
         System.out.println("\n[LEADER]Broadcasting to all members: \n" + deserializedMsg);
@@ -751,5 +813,41 @@ public class HotStuffImpl {
                 }
             }
         }, "CommandProcessor").start();
+    }
+
+    /**
+     * Replica-side timeout monitor for leader messages.
+     * Implements: goto nextView interrupt if timeout occurs during wait in any phase.
+     */
+    private void startReplicaPhaseTimeoutMonitor() {
+        new Thread(() -> {
+            System.out.println("[REPLICA-TIMEOUT] Replica phase timeout monitor started");
+            while (true) {
+                try {
+                    if (isLeader(curRound.get()) || !isActive) {
+                        Thread.sleep(100);
+                        continue;
+                    }
+
+                    int viewSnapshot = curRound.get();
+                    String expectedTypeSnapshot = expectedLeaderMessageType;
+                    MSG msg = waitForMessage(expectedTypeSnapshot, viewSnapshot, currentTimeoutMs);
+
+                    if (msg == null
+                            && !isLeader(curRound.get())
+                            && curRound.get() == viewSnapshot
+                            && expectedLeaderMessageType.equals(expectedTypeSnapshot)) {
+                        System.out.println("[REPLICA-TIMEOUT] Triggering nextView due to timeout waiting for "
+                                + expectedTypeSnapshot + " in view " + viewSnapshot);
+                        nextView();
+                    }
+                } catch (InterruptedException e) {
+                    System.out.println("[REPLICA-TIMEOUT] Interrupted: " + e.getMessage());
+                    break;
+                } catch (Exception e) {
+                    System.err.println("[REPLICA-TIMEOUT] Error: " + e.getMessage());
+                }
+            }
+        }, "ReplicaPhaseTimeoutMonitor").start();
     }
 }

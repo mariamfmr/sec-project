@@ -164,10 +164,14 @@ public final class ThresholdCrypto {
             verField.setAccessible(true);
             Object ver = verField.get(share);
             Class<?> verClass = ver.getClass();
-            Method mZ  = verClass.getMethod("getZ");          mZ.setAccessible(true);
-            Method mC  = verClass.getMethod("getC");          mC.setAccessible(true);
-            Method mSV = verClass.getMethod("getShareVerifier"); mSV.setAccessible(true);
-            Method mGV = verClass.getMethod("getGroupVerifier"); mGV.setAccessible(true);
+            Method mZ  = verClass.getMethod("getZ");          
+            mZ.setAccessible(true);
+            Method mC  = verClass.getMethod("getC");         
+            mC.setAccessible(true);
+            Method mSV = verClass.getMethod("getShareVerifier");
+            mSV.setAccessible(true);
+            Method mGV = verClass.getMethod("getGroupVerifier");
+            mGV.setAccessible(true);
             BigInteger z  = (BigInteger) mZ.invoke(ver);
             BigInteger c  = (BigInteger) mC.invoke(ver);
             BigInteger sv = (BigInteger) mSV.invoke(ver);
