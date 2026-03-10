@@ -13,6 +13,9 @@ import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+/**
+ * CryptoUtils represents a utility class for cryptographic operations.
+ */
 public final class CryptoUtils {
     private CryptoUtils() {}
 

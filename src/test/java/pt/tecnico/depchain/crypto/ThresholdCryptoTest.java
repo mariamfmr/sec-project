@@ -60,7 +60,7 @@ class ThresholdCryptoTest {
     }
 
     // -----------------------------------------------------------------------
-    // combineFirstValid — happy path
+    // combineFirstValid: happy path
     // -----------------------------------------------------------------------
 
     @Test
@@ -79,7 +79,7 @@ class ThresholdCryptoTest {
     }
 
     // -----------------------------------------------------------------------
-    // combineFirstValid — one bad share (Byzantine replica)
+    // combineFirstValid: one bad share (Byzantine replica)
     // -----------------------------------------------------------------------
 
     @Test
@@ -107,7 +107,7 @@ class ThresholdCryptoTest {
     }
 
     // -----------------------------------------------------------------------
-    // combineFirstValid — failure cases
+    // combineFirstValid: failure cases
     // -----------------------------------------------------------------------
 
     @Test

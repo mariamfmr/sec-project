@@ -5,6 +5,9 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import pt.tecnico.depchain.membership.Membership;
 
+/**
+ * Launcher class for initializing and starting a HotStuff replica instance
+ */
 public class HotStuffReplicaLauncher {
     private static HotStuffImpl hotStuffInstance;
     private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
@@ -23,10 +26,11 @@ public class HotStuffReplicaLauncher {
         String csvFile = MEMBERSHIP_PATH + "/membership.csv";
         Membership.loadCsvFile(csvFile, false);
 
+        // Load clients information
         String clientsCsvFile = MEMBERSHIP_PATH + "/clients.csv";
         Membership.loadCsvFile(clientsCsvFile, true);
 
-        // Load the KeyStore
+        // Load the KeyStore for replicas
         String keyStorePath = KEYS_PATH + "/truststore.jks";
         String keyStorePassword = "changeit";
         Membership.loadKeyStore(keyStorePath, keyStorePassword);
@@ -69,20 +73,6 @@ public class HotStuffReplicaLauncher {
         }));
 
         System.out.println("Replica " + replicaId + " started on port " + port);
-        /*
-        if ("replica1".equals(replicaId) && hotStuffInstance.isLeader(hotStuffInstance.getCurRound().get())) {
-            new Thread(() -> {
-                try {
-                    Thread.sleep(5_000); // wait for other replicas to start
-                    System.out.println("[BOOTSTRAP] Leader starting initial proposal");
-                    hotStuffInstance.preparePhase("Bootstrap command", 5000);
-                } catch (Exception e) {
-                    System.err.println("Failed to bootstrap: " + e.getMessage());
-                    e.printStackTrace();
-                }
-            }, "bootstrap-thread").start();
-        }
-        */
     }
 
     public static HotStuffImpl getHotStuffInstance() { return hotStuffInstance; }

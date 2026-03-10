@@ -39,7 +39,7 @@ class HotStuffIntegrationTest {
     private int[] ports;
 
     /**
-     * Active MainLoops started by the current test — stopped in @AfterEach so
+     * Active MainLoops started by the current test: stopped in @AfterEach so
      * UDP ports are released before the next test binds them.
      */
     private final List<MainLoop> activeLoops = new ArrayList<>();
@@ -204,7 +204,7 @@ class HotStuffIntegrationTest {
     // -----------------------------------------------------------------------
 
     /**
-     * T1 — Happy path: one full consensus round with all 4 replicas healthy.
+     * T1 Happy path: one full consensus round with all 4 replicas healthy.
      *
      * Expected outcome: all 4 ledgers contain exactly one entry whose command
      * matches the bootstrapped value.
@@ -218,7 +218,7 @@ class HotStuffIntegrationTest {
         HotStuffImpl r4 = startReplica("replica4", ports[3]);
         List<HotStuffImpl> all = List.of(r1, r2, r3, r4);
 
-        // preparePhase is blocking — run it on a daemon thread so the test
+        // preparePhase is blocking: run it on a daemon thread so the test
         // thread can poll the ledgers concurrently.
         startAsync("leader-bootstrap", () -> r1.preparePhase("Bootstrap command", 3000));
 
@@ -234,7 +234,7 @@ class HotStuffIntegrationTest {
     }
 
     /**
-     * T2 — Non-leader replicas ignore preparePhase.
+     * T2 Non-leader replicas ignore preparePhase.
      *
      * For view 0, replica1 is the leader (members are sorted: the first element
      * of {replica1, replica2, replica3, replica4} at index 0 % 4 = 0 is replica1).
@@ -244,7 +244,7 @@ class HotStuffIntegrationTest {
     @Test
     @Order(2)
     void testNonLeaderIgnoresPreparePhase() throws Exception {
-        // No MainLoop or network activity — the isLeader guard exits before any I/O.
+        // No MainLoop or network activity: the isLeader guard exits before any I/O.
         for (int i = 1; i < IDS.length; i++) {
             String id = IDS[i];
             KeyPair keyPair = new KeyPair(Membership.getPublicKey(id), Membership.getPrivateKey(id));
@@ -257,12 +257,12 @@ class HotStuffIntegrationTest {
             assertTrue(elapsed < 1000, id + ".preparePhase() must return immediately for a non-leader "
                                            + "(took " + elapsed + " ms)");
             assertTrue(replica.getLedger().isEmpty(),
-                       id + " ledger must be empty — non-leader must not initiate consensus");
+                       id + " ledger must be empty: non-leader must not initiate consensus");
         }
     }
 
     /**
-     * T3 — Spoofed PREPARE from a non-leader is silently rejected.
+     * T3 Spoofed PREPARE from a non-leader is silently rejected.
      *
      * The view-0 leader is replica1. A PREPARE message whose 'from' field is
      * replica2 must be discarded by handlePrepare without touching the ledger.
@@ -281,7 +281,7 @@ class HotStuffIntegrationTest {
         QuorumCertificate genesisQC = new QuorumCertificate(null);
         MSG spoofed = new MSG("PREPARE", evilNode, genesisQC, 0, "replica2");
 
-        // Deliver directly — no network needed.
+        // Deliver directly: no network needed.
         replica3.onReceive(MSG.serialize(spoofed));
 
         assertTrue(replica3.getLedger().isEmpty(),
@@ -289,7 +289,7 @@ class HotStuffIntegrationTest {
     }
 
     /**
-     * T4 — Fault tolerance: consensus succeeds with one replica silent (f = 1).
+     * T4 Fault tolerance: consensus succeeds with one replica silent (f = 1).
      *
      * replica4 is intentionally not started (port 9004 unbound). The three
      * remaining replicas must still achieve quorum (n − f = 4 − 1 = 3) and
@@ -325,7 +325,7 @@ class HotStuffIntegrationTest {
     }
 
     /**
-     * T5 — Fault tolerance: one replica killed after the first request.
+     * T5 Fault tolerance: one replica killed after the first request.
      *
      * After the first client request is successfully committed, one replica is
      * killed. The system should still process a second client request successfully.
@@ -440,7 +440,7 @@ class HotStuffIntegrationTest {
     }
 
     /**
-     * T7 — decidedViews guard: a duplicate DECIDE for an already-committed view
+     * T7 decidedViews guard: a duplicate DECIDE for an already-committed view
      * must not cause a second ledger entry.
      *
      * After a full happy-path round we inject a second DECIDE message for view 0
@@ -472,7 +472,7 @@ class HotStuffIntegrationTest {
     }
 
     /**
-     * T8 — preparePhase(null) must return immediately without blocking or committing.
+     * T8 preparePhase(null) must return immediately without blocking or committing.
      *
      * The null-command guard was already present before our changes but is exercised
      * explicitly here to confirm it does not regress.
@@ -494,7 +494,7 @@ class HotStuffIntegrationTest {
     }
 
     /**
-     * T9 — safeNode rejects a PREPARE whose node is null.
+     * T9 safeNode rejects a PREPARE whose node is null.
      *
      * A crafted PREPARE carrying a null node from the legitimate leader must be
      * silently dropped; the ledger stays empty.
@@ -505,7 +505,7 @@ class HotStuffIntegrationTest {
         KeyPair kp = new KeyPair(Membership.getPublicKey("replica2"), Membership.getPrivateKey("replica2"));
         HotStuffImpl r2 = new HotStuffImpl("replica2", kp);
 
-        // replica1 is the view-0 leader — craft a PREPARE with node=null from it.
+        // replica1 is the view-0 leader: craft a PREPARE with node=null from it.
         MSG badPrepare = new MSG("PREPARE", null, new QuorumCertificate(null), 0, "replica1");
         r2.onReceive(MSG.serialize(badPrepare));
 

@@ -11,7 +11,7 @@ import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
 
 /**
- * AuthenticatedPerfectLink — top-most network layer.
+ * AuthenticatedPerfectLink: top-most network layer.
  *
  * Adds HMAC + ECDSA authentication on top of {@link PerfectLink}. Only
  * messages whose MAC and signature both verify are delivered to the caller.
@@ -49,7 +49,7 @@ public final class AuthenticatedPerfectLink {
     }
 
     // -------------------------------------------------------------------------
-    // Pure (stateless) helpers — kept static; used directly by tests
+    // Pure (stateless) helpers: kept static; used directly by tests
     // -------------------------------------------------------------------------
 
     public static byte[] payloadBytes(String senderId, long seq, byte[] content) {
@@ -115,7 +115,7 @@ public final class AuthenticatedPerfectLink {
         if (recipientId == null) throw new SecurityException("unknown recipient at " + host + ":" + port);
         byte[] dhMacKey = Membership.getDHMacKey(senderId, recipientId);
         if (dhMacKey == null)
-            throw new SecurityException("no DH MAC key for " + recipientId + " — call Membership.buildDHMacKeys first");
+            throw new SecurityException("no DH MAC key for " + recipientId + ": call Membership.buildDHMacKeys first");
 
         Message msg = buildAuthenticatedMessage(content, seq, senderId, sk, dhMacKey);
 

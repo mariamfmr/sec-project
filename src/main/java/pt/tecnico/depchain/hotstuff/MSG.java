@@ -4,9 +4,8 @@ import java.io.*;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 
 /**
- * MSG
- *  ├─ block
- *  └─ QC
+ * MSG represents a message used in the HotStuff protocol, containing information
+ * about the phase, proposal, justification, view number, sender, and signatures.
  */
 public class MSG implements Serializable {
     private final String type;
@@ -39,7 +38,7 @@ public class MSG implements Serializable {
     public QuorumCertificate getJustification() { return justification; }
 
     /**
-     * Canonical bytes representing a vote for (type, node, viewNumber) — excludes sender id.
+     * Canonical bytes representing a vote for (type, node, viewNumber).
      * All replicas produce identical bytes for the same vote target, enabling threshold signing.
      */
     public static byte[] voteContentBytes(String type, Node node, int viewNumber) {

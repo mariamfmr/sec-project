@@ -7,7 +7,7 @@ import java.net.InetAddress;
 import java.util.Arrays;
 
 /**
- * StubbornLink — retry layer.
+ * StubbornLink: retry layer.
  *
  * Wraps {@link FairLossLink} and adds a retransmission loop so that a message
  * is repeatedly sent until an ACK with the expected sequence number arrives.
@@ -52,10 +52,10 @@ public final class StubbornLink {
                 Message reply = Message.parseFrom(raw);
 
                 if (reply.getAck() && reply.getAckSeq() == expectedAckSeq) {
-                    return reply;  // unverified — APL layer checks auth
+                    return reply;  // unverified: APL layer checks auth
                 }
             } catch (java.net.SocketTimeoutException ste) {
-                // timeout — retry
+                // timeout: retry
             }
         }
         return null;  // all retries exhausted

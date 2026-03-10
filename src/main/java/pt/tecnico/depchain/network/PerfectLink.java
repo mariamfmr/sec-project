@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * PerfectLink — reliable, exactly-once delivery layer.
+ * PerfectLink: reliable, exactly-once delivery layer.
  *
  * Wraps {@link StubbornLink} and deduplicates messages by tracking every
  * (senderId, seq) pair that has already been delivered. Messages with the same
