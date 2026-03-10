@@ -19,6 +19,7 @@ class AuthenticatedPerfectLinkTest {
     private static final String JKS = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
     private static final String PASS = "changeit";
 
+    // Initialize membership state and DH MAC keys used by authenticated link tests.
     @BeforeAll
     static void setupMembership() throws Exception {
         Membership.loadCsvFile(CSV, false);
@@ -28,10 +29,7 @@ class AuthenticatedPerfectLinkTest {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Static helper tests — no Membership, no sockets
-    // -------------------------------------------------------------------------
-
+    // Verifies payload encoding keeps the expected senderId|seq|content layout.
     @Test
     @Order(1)
     void payloadBytesHasCorrectLayout() {
@@ -47,6 +45,7 @@ class AuthenticatedPerfectLinkTest {
         assertArrayEquals(content, suffix, "Payload suffix must equal the message content");
     }
 
+    // Ensures ACK messages are created with all metadata and cryptographic fields preserved.
     @Test
     @Order(2)
     void createAckMessageHasCorrectFields() {
@@ -61,6 +60,7 @@ class AuthenticatedPerfectLinkTest {
         assertArrayEquals(sig, ack.getSignature().toByteArray());
     }
 
+    // Confirms generated authenticated messages validate with matching HMAC and signature.
     @Test
     @Order(3)
     void buildAuthenticatedMessageVerifiesWithFreshKeys() throws Exception {
@@ -85,31 +85,22 @@ class AuthenticatedPerfectLinkTest {
         assertEquals(senderId, msg.getSenderId());
     }
 
-    // -------------------------------------------------------------------------
-    // Helpers for instance-level tests
-    // -------------------------------------------------------------------------
-
-    /**
-     * Builds a fully valid authenticated Message from "replica1" using the
-     * ECDH-derived key shared with "replica2" (i.e. the key aplReceive will use
-     * when myId="replica2").
-     */
+    
+    // Builds a valid replica1 message authenticated with the replica2-replica1 shared MAC key.
     private static Message buildValidMsg(long seq, byte[] content) throws Exception {
         PrivateKey sk1 = Membership.getPrivateKey("replica1");
         byte[] dhKey = Membership.getDHMacKey("replica2", "replica1");
         return AuthenticatedPerfectLink.buildAuthenticatedMessage(content, seq, "replica1", sk1, dhKey);
     }
-
+    
+    // Sends a serialized protobuf message over UDP to the provided local test port.
     private static void sendToPort(int port, Message msg) throws Exception {
         try (DatagramSocket client = new DatagramSocket()) {
             new FairLossLink().flSend(client, "localhost", port, msg.toByteArray());
         }
     }
 
-    // -------------------------------------------------------------------------
-    // APL receive auth-failure tests
-    // -------------------------------------------------------------------------
-
+    // Verifies aplReceive rejects packets whose senderId is not part of membership.
     @Test
     @Order(4)
     void aplReceiveRejectsUnknownSender() throws Exception {
@@ -134,6 +125,7 @@ class AuthenticatedPerfectLinkTest {
         }
     }
 
+    // Verifies aplReceive rejects packets with a valid structure but an invalid MAC.
     @Test
     @Order(5)
     void aplReceiveRejectsTamperedMac() throws Exception {
@@ -156,14 +148,13 @@ class AuthenticatedPerfectLinkTest {
         }
     }
 
+    // Verifies aplReceive rejects packets signed with a key that does not match the sender.
     @Test
     @Order(6)
     void aplReceiveRejectsBadSignature() throws Exception {
         long seq = 999_000_002L;
         Message valid = buildValidMsg(seq, "tamper-sig".getBytes());
 
-        // Use a signature produced by a freshly generated wrong key — valid DER,
-        // wrong signer — so CryptoUtils.verify returns false cleanly.
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
         kpg.initialize(new ECGenParameterSpec("secp256r1"));
         byte[] payload = AuthenticatedPerfectLink.payloadBytes("replica1", seq, "tamper-sig".getBytes());
@@ -182,20 +173,17 @@ class AuthenticatedPerfectLinkTest {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Full APL round-trip
-    // -------------------------------------------------------------------------
-
+    // Verifies a full authenticated send/receive/ack round-trip between two replicas.
     @Test
     @Order(7)
     void aplSendReceiveHappyPath() throws Exception {
+        // Exercises a full authenticated send/receive/ack round-trip between two replicas.
         byte[] content = "apl-round-trip".getBytes();
 
         try (DatagramSocket serverSock = new DatagramSocket(0)) {
             serverSock.setSoTimeout(5000);
             int serverPort = serverSock.getLocalPort();
 
-            // Re-register replica1 at the ephemeral port so aplSend's getId lookup works
             Membership.register("replica1", "localhost", serverPort);
 
             PrivateKey sk1 = Membership.getPrivateKey("replica1");
@@ -204,7 +192,6 @@ class AuthenticatedPerfectLinkTest {
             AuthenticatedPerfectLink serverApl = AuthenticatedPerfectLink.createDefault();
             AuthenticatedPerfectLink clientApl = AuthenticatedPerfectLink.createDefault();
 
-            // Server receives on a background thread
             CompletableFuture<Message> serverFuture = CompletableFuture.supplyAsync(() -> {
                 try {
                     return serverApl.aplReceive(serverSock, "replica1", sk1);
@@ -213,9 +200,8 @@ class AuthenticatedPerfectLinkTest {
                 }
             });
 
-            Thread.sleep(150);  // let server block on receive
+            Thread.sleep(150); 
 
-            // Client sends from replica2 → replica1 (ephemeral port)
             boolean acked = clientApl.aplSend("localhost", serverPort, content, "replica2", sk2, 2000);
 
             Message received = serverFuture.get(5, TimeUnit.SECONDS);

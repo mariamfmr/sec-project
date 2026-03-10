@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
+// Validates loopback send/receive returns the exact payload and sender address.
 class FairLossLinkTest {
     @Test
     void sendAndReceiveLoopback() throws Exception {
@@ -19,7 +20,6 @@ class FairLossLinkTest {
             int serverPort = serverSock.getLocalPort();
             serverSock.setSoTimeout(3000);
 
-            // Send asynchronously from an ephemeral socket
             CompletableFuture<Void> sender = CompletableFuture.runAsync(() -> {
                 try (DatagramSocket clientSock = new DatagramSocket()) {
                     fll.flSend(clientSock, "localhost", serverPort, payload);
@@ -38,6 +38,7 @@ class FairLossLinkTest {
         }
     }
 
+    // Verifies received datagram preserves the sender's source port.
     @Test
     void receivedPacketCarriesSenderPort() throws Exception {
         FairLossLink fll = new FairLossLink();

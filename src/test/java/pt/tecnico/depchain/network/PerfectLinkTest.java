@@ -7,6 +7,7 @@ import depchain.Message;
 import java.net.DatagramSocket;
 import org.junit.jupiter.api.Test;
 
+// Builds a protobuf test message with sender, sequence number, and payload content.
 class PerfectLinkTest {
     private static Message buildMsg(String senderId, long seq, String content) {
         return Message.newBuilder()
@@ -19,6 +20,7 @@ class PerfectLinkTest {
             .build();
     }
 
+    // Verifies PerfectLink delivers messages even when they arrive out of sequence order.
     @Test
     void pDeliverAcceptsMessagesInAnyOrder() throws Exception {
         String senderId = "pl-order-" + System.nanoTime();
@@ -40,12 +42,12 @@ class PerfectLinkTest {
             StubbornLink.Received first = pl.pDeliver(serverSock, "test-receiver");
             assertEquals(10L, first.msg().getSeq());
 
-            // Out-of-order lower seq must also be accepted
             StubbornLink.Received second = pl.pDeliver(serverSock, "test-receiver");
             assertEquals(5L, second.msg().getSeq());
         }
     }
 
+    // Verifies duplicate deliveries with the same sender and sequence are rejected.
     @Test
     void pDeliverRejectsDuplicateSenderSeq() throws Exception {
         String senderId = "pl-dup-" + System.nanoTime();
@@ -59,15 +61,12 @@ class PerfectLinkTest {
             serverSock.setSoTimeout(3000);
             int serverPort = serverSock.getLocalPort();
 
-            // Send the same (senderId, seq) twice
             fll.flSend(clientSock, "localhost", serverPort, msg.toByteArray());
             fll.flSend(clientSock, "localhost", serverPort, msg.toByteArray());
 
-            // First delivery must succeed
             StubbornLink.Received first = pl.pDeliver(serverSock, "test-receiver");
             assertEquals(42L, first.msg().getSeq());
 
-            // Second delivery of the exact same (senderId, seq) must be rejected
             assertThrows(SecurityException.class,
                          ()
                              -> pl.pDeliver(serverSock, "test-receiver"),

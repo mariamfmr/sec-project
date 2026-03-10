@@ -8,6 +8,7 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import org.junit.jupiter.api.Test;
 
+// Builds an ACK message carrying the acknowledged sequence number.
 class StubbornLinkTest {
     private static Message buildAck(long ackSeq) {
         return Message.newBuilder()
@@ -20,6 +21,7 @@ class StubbornLinkTest {
             .build();
     }
 
+    // Builds a data message with sender, payload, and sequence fields.
     private static Message buildData(String content, long seq) {
         return Message.newBuilder()
             .setAck(false)
@@ -31,13 +33,13 @@ class StubbornLinkTest {
             .build();
     }
 
-    /** Helper: receive one UDP datagram on {@code sock} and discard it. */
+    // Receives and discards a single UDP datagram from the socket.
     private static void dropOne(DatagramSocket sock) throws Exception {
         DatagramPacket p = new DatagramPacket(new byte[8192], 8192);
         sock.receive(p);
     }
 
-    /** Helper: receive one datagram on {@code sock} and send {@code ackSeq} back. */
+    // Receives one datagram and replies to its sender with an ACK for the given sequence.
     private static void receiveAndAck(DatagramSocket sock, long ackSeq) throws Exception {
         DatagramPacket p = new DatagramPacket(new byte[8192], 8192);
         sock.receive(p);
@@ -45,8 +47,7 @@ class StubbornLinkTest {
         sock.send(new DatagramPacket(ackBytes, ackBytes.length, p.getAddress(), p.getPort()));
     }
 
-    // -------------------------------------------------------------------------
-
+    // Verifies stubbornSend succeeds immediately when the first attempt is acknowledged.
     @Test
     void returnsAckOnFirstAttempt() throws Exception {
         FairLossLink fll = new FairLossLink();
@@ -77,6 +78,7 @@ class StubbornLinkTest {
         }
     }
 
+    // Verifies stubbornSend retries dropped packets and eventually returns an ACK.
     @Test
     void returnsAckAfterRetries() throws Exception {
         FairLossLink fll = new FairLossLink();
@@ -109,19 +111,18 @@ class StubbornLinkTest {
         }
     }
 
+    // Verifies stubbornSend returns null when no ACK is received after all retries.
     @Test
     void returnsNullWhenAllRetriesExhausted() throws Exception {
         FairLossLink fll = new FairLossLink();
         StubbornLink sl = new StubbornLink(fll);
 
-        // Grab a free port then immediately release it — no server will listen there.
         int deadPort;
         try (DatagramSocket tmp = new DatagramSocket(0)) {
             deadPort = tmp.getLocalPort();
         }
 
         try (DatagramSocket clientSock = new DatagramSocket()) {
-            // timeoutMs=50 → worst case 15 × 50 ms = 750 ms
             Message ack = sl.stubbornSend(clientSock, "localhost", deadPort, buildData("lost", 99L), 99L, 50);
             assertNull(ack, "stubbornSend must return null when all retries are exhausted");
         }

@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
+// Verifies repeated calls for the same sender id produce increasing sequence numbers.
 class SequenceManagerTest {
     @Test
     void incrementsSequentiallyForSameId() {
@@ -19,6 +20,7 @@ class SequenceManagerTest {
         assertEquals(3L, SequenceManager.next(id));
     }
 
+    // Verifies different sender ids maintain independent sequence counters.
     @Test
     void independentCountersPerSender() {
         String a = "sender-a-" + System.nanoTime();
@@ -29,6 +31,7 @@ class SequenceManagerTest {
         assertEquals(2L, SequenceManager.next(b));
     }
 
+    // Verifies concurrent increments for one sender id are unique and within the expected range.
     @Test
     void concurrentIncrementsAreUnique() throws InterruptedException {
         String id = "concurrent-" + System.nanoTime();
