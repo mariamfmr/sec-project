@@ -16,6 +16,9 @@ import javax.crypto.spec.SecretKeySpec;
 public final class CryptoUtils {
     private CryptoUtils() {}
 
+    public static byte[] publicKeyToBytes(PublicKey pk) { return pk.getEncoded(); }
+
+    // Signs the given data using the provided private key and ECDSA algorithm.
     public static byte[] sign(byte[] data, PrivateKey sk) throws Exception {
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initSign(sk);
@@ -23,6 +26,7 @@ public final class CryptoUtils {
         return sig.sign();
     }
 
+    // Verifies the given signature for the data using the provided public key.
     public static boolean verify(byte[] data, byte[] signature, PublicKey pk) throws Exception {
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initVerify(pk);
@@ -30,13 +34,7 @@ public final class CryptoUtils {
         return sig.verify(signature);
     }
 
-    /**
-     * Performs ECDH key agreement with a peer's public key.
-     *
-     * @param myPrivateKey Our EC private key
-     * @param peerPublicKey Peer's EC public key (same curve, secp256r1)
-     * @return Raw shared secret bytes (32 bytes for P-256)
-     */
+    // Performs ECDH key agreement to generate a shared secret with a peer's public key.
     public static byte[] performECDH(PrivateKey myPrivateKey, PublicKey peerPublicKey) throws Exception {
         KeyAgreement ka = KeyAgreement.getInstance("ECDH");
         ka.init(myPrivateKey);
@@ -44,23 +42,20 @@ public final class CryptoUtils {
         return ka.generateSecret();
     }
 
-    /**
-     * Derives a 32-byte symmetric key from an ECDH shared secret using SHA-256.
-     *
-     * @param sharedSecret The raw ECDH shared secret
-     * @return 32-byte key suitable for use with HMAC-SHA256
-     */
+    // Derives a 32-byte symmetric key from an ECDH shared secret using SHA-256.
     public static byte[] deriveSymmetricKey(byte[] sharedSecret) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         return md.digest(sharedSecret);
     }
 
+    // Generates a random HMAC key using the HmacSHA256 algorithm.
     public static byte[] generateHmacKey() throws Exception {
         KeyGenerator kg = KeyGenerator.getInstance("HmacSHA256");
         SecretKey sk = kg.generateKey();
         return sk.getEncoded();
     }
 
+    // Computes the HMAC of the given data using the provided key and HmacSHA256 algorithm.
     public static byte[] hmac(byte[] data, byte[] key) throws Exception {
         SecretKeySpec sk = new SecretKeySpec(key, "HmacSHA256");
         Mac mac = Mac.getInstance("HmacSHA256");
@@ -68,20 +63,19 @@ public final class CryptoUtils {
         return mac.doFinal(data);
     }
 
-    public static PublicKey bytesToPublicKey(byte[] encoded) throws Exception {
-        KeyFactory kf = KeyFactory.getInstance("EC");
-        return kf.generatePublic(new X509EncodedKeySpec(encoded));
-    }
-
-    public static byte[] publicKeyToBytes(PublicKey pk) { return pk.getEncoded(); }
-
+    // Computes the SHA-256 hash of the given data.
     public static byte[] hash(byte[] data) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         return digest.digest(data);
     }
 
-    public static int calculateQuorumSize(int n, int f) { return 2 * f + 1; }
+    // Converts a byte array to a public key using the EC algorithm.
+    public static PublicKey bytesToPublicKey(byte[] encoded) throws Exception {
+        KeyFactory kf = KeyFactory.getInstance("EC");
+        return kf.generatePublic(new X509EncodedKeySpec(encoded));
+    }
 
+    // Converts a byte array to its hexadecimal string representation.
     public static String bytesToHex(byte[] bytes) {
         StringBuilder sb = new StringBuilder();
         for (byte b : bytes) {
@@ -90,6 +84,7 @@ public final class CryptoUtils {
         return sb.toString();
     }
 
+    // Serializes an object into a byte array.
     public static byte[] serializeObject(Object o) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (ObjectOutputStream out = new ObjectOutputStream(bos)) {
@@ -98,6 +93,7 @@ public final class CryptoUtils {
         return bos.toByteArray();
     }
 
+    // Deserializes a byte array into an object, given its length.
     public static Object deserialize(byte[] data, int len) throws IOException, ClassNotFoundException {
         try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data, 0, len))) {
             return in.readObject();

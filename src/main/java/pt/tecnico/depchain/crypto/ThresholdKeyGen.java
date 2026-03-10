@@ -8,13 +8,8 @@ import threshsig.GroupKey;
 import threshsig.KeyShare;
 
 /**
- * One-shot trusted dealer: generates RSA threshold keys for all replicas
- * and writes them to disk.
- *
- * Run via:  mvn exec:java -Dexec.mainClass=pt.tecnico.depchain.crypto.ThresholdKeyGen
- *                         -Dexec.args=<keyDir>
- *
- * Reads the replica list from membership.csv (same path used by the launcher).
+ * Generates RSA threshold keys for all replicas and writes them to disk.
+ * Reads the replica list from membership.csv.
  */
 public class ThresholdKeyGen {
     private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership";

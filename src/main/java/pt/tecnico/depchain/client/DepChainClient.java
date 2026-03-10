@@ -14,6 +14,9 @@ import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 
+/**
+ * DepChainClient is the main client class that allows users to send commands to the blockchain and receive replies.
+ */
 public class DepChainClient implements Closeable {
     private final String clientId;
     private final KeyPair keyPair;
@@ -28,8 +31,8 @@ public class DepChainClient implements Closeable {
         this.keyPair = keyPair;
         this.apl = AuthenticatedPerfectLink.createDefault();
 
-        // Randomly select one replica
-        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false);  // Load replicas info
+        // Connect to one replica
+        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false); 
         List<String> replicas = Membership.getReplicaMembersHosts().keySet().stream().toList();
         Random random = new Random();
         String selectedReplica = replicas.get(random.nextInt(replicas.size()));
@@ -41,16 +44,15 @@ public class DepChainClient implements Closeable {
                            selectedReplicaPort + ")");
     }
 
+    // Listen for replies from replicas in a separate thread
     public void listenForReplies() {
         new Thread(() -> {
             try (DatagramSocket socket = new DatagramSocket(Membership.getClientPort(clientId))) {
                 while (true) {
-                    // Use aplReceive to receive messages
                     Message msg = apl.aplReceive(socket, clientId, keyPair.getPrivate());
                     byte[] data = msg.getMsg().toByteArray();
                     ClientReply reply = (ClientReply)CryptoUtils.deserialize(data, data.length);
                     System.out.println("[CLIENT] Received reply: " + reply);
-
                     System.out.print("> ");
                 }
             } catch (Exception e) {
@@ -60,6 +62,7 @@ public class DepChainClient implements Closeable {
     }
 
     public String append(String command, long timeoutMs) throws Exception {
+        // Create a request and sign it
         ClientRequest req = new ClientRequest(clientId, command);
         req.setSignature(CryptoUtils.sign(req.signingBytes(), keyPair.getPrivate()));
 

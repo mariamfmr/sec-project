@@ -3,6 +3,9 @@ package pt.tecnico.depchain.client;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 
+/**
+ * ClientReply represents a reply sent by a replica to the client in response to a command.
+ */
 public class ClientReply implements Serializable {
     private static final long serialVersionUID = 1L;
 
@@ -10,7 +13,7 @@ public class ClientReply implements Serializable {
     private final String requestId;
     private final boolean executed;
     private final long view;
-    private byte[] signature;  // signature over signingBytes()
+    private byte[] signature; 
 
     public ClientReply(String replicaId, String requestId, boolean executed, long view) {
         this.replicaId = replicaId;

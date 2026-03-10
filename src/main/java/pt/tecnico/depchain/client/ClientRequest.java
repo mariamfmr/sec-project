@@ -5,6 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.UUID;
 
+/**
+ * ClientRequest represents a request sent by a client to the service.
+ */
 public class ClientRequest implements Serializable {
     private static final long serialVersionUID = 1L;
 
@@ -12,7 +15,7 @@ public class ClientRequest implements Serializable {
     private final String requestId;
     private final String command;
     private final long timestamp;
-    private byte[] signature;  // signature over signingBytes()
+    private byte[] signature; 
 
     public ClientRequest(String clientId, String command) {
         this.clientId = clientId;
