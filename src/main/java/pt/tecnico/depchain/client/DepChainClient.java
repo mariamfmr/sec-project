@@ -21,8 +21,7 @@ public class DepChainClient implements Closeable {
     private final String clientId;
     private final KeyPair keyPair;
     private final AuthenticatedPerfectLink apl;
-    private final String selectedReplicaHost;
-    private final int selectedReplicaPort;
+    private final Map<String, Integer> replyCounts = new HashMap<>();
 
     private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
 
@@ -30,18 +29,14 @@ public class DepChainClient implements Closeable {
         this.clientId = clientId;
         this.keyPair = keyPair;
         this.apl = AuthenticatedPerfectLink.createDefault();
+    }
 
-        // Connect to one replica
-        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false); 
-        List<String> replicas = Membership.getReplicaMembersHosts().keySet().stream().toList();
-        Random random = new Random();
-        String selectedReplica = replicas.get(random.nextInt(replicas.size()));
+    private synchronized void trackReply(String requestId) {
+        replyCounts.put(requestId, replyCounts.getOrDefault(requestId, 0) + 1);
+    }
 
-        this.selectedReplicaHost = Membership.getHost(selectedReplica);
-        this.selectedReplicaPort = Membership.getPort(selectedReplica);
-
-        System.out.println("[CLIENT] Connected to replica: " + selectedReplica + " (" + selectedReplicaHost + ":" +
-                           selectedReplicaPort + ")");
+    private synchronized int getReplyCount(String requestId) {
+        return replyCounts.getOrDefault(requestId, 0);
     }
 
     // Listen for replies from replicas in a separate thread
@@ -52,13 +47,35 @@ public class DepChainClient implements Closeable {
                     Message msg = apl.aplReceive(socket, clientId, keyPair.getPrivate());
                     byte[] data = msg.getMsg().toByteArray();
                     ClientReply reply = (ClientReply)CryptoUtils.deserialize(data, data.length);
-                    System.out.println("[CLIENT] Received reply: " + reply);
+                    
+                    // Verify the reply
+                    if (verifyReply(reply)) {
+                        System.out.println("[CLIENT] Received valid reply: " + reply);
+                        trackReply(reply.getRequestId());
+                    } else {
+                        System.err.println("[CLIENT] Received invalid reply: " + reply);
+                    }
+
                     System.out.print("> ");
                 }
             } catch (Exception e) {
                 System.err.println("[CLIENT] Error receiving reply: " + e.getMessage());
             }
         }).start();
+    }
+
+    private boolean verifyReply(ClientReply reply) {
+        try {
+            PublicKey replicaKey = Membership.getPublicKey(reply.getReplicaId());
+            if (replicaKey == null || reply.getSignature() == null) return false;
+
+            Signature verifier = Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(replicaKey);
+            verifier.update(reply.signingBytes());
+            return verifier.verify(reply.getSignature());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public String append(String command, long timeoutMs) throws Exception {
@@ -68,12 +85,38 @@ public class DepChainClient implements Closeable {
 
         byte[] payload = CryptoUtils.serializeObject(req);
 
-        // Send the request to the selected replica using APL
-        AuthenticatedPerfectLink.sendWithAck(selectedReplicaHost, selectedReplicaPort, payload, clientId,
-                                             keyPair.getPrivate(), (int)timeoutMs);
+        // Send the request to all replicas using APL 
+        for (String replicaId : Membership.getReplicaMembersPorts().keySet()) {
+            String host = Membership.getHost(replicaId);
+            int port = Membership.getPort(replicaId);
 
-        System.out.println("[CLIENT] Request sent to replica: " + selectedReplicaHost + ":" + selectedReplicaPort);
-        return req.getRequestId();
+            try {
+                AuthenticatedPerfectLink.sendWithAck(host, port, payload, clientId, keyPair.getPrivate(), (int)timeoutMs);
+                System.out.println("[CLIENT] Request sent to replica: " + host + ":" + port);
+            } catch (Exception e) {
+                System.err.println("[CLIENT] Failed to send request to replica " + replicaId + ": " + e.getMessage());
+            }
+        }
+
+        // Wait for f + 1 replies
+        int f = (Membership.getReplicaMembersPorts().size() - 1) / 3; // TODO 
+        int requiredReplies = f + 1;
+        int receivedReplies = 0;
+
+        long startTime = System.currentTimeMillis();
+        synchronized (this) {
+            while (receivedReplies < requiredReplies && System.currentTimeMillis() - startTime < timeoutMs) {
+                this.wait(100);  // Wait for replies to arrive
+                receivedReplies = getReplyCount(req.getRequestId());
+            }
+        }
+
+        if (receivedReplies >= requiredReplies) {
+            System.out.println("[CLIENT] Received f + 1 replies. Request committed.");
+            return req.getRequestId();
+        } else {
+            throw new Exception("[CLIENT] Timeout waiting for f + 1 replies.");
+        }
     }
 
     @Override
