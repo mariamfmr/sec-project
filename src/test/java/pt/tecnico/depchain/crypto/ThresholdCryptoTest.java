@@ -12,6 +12,7 @@ class ThresholdCryptoTest {
     private static GroupKey groupKey;
     private static KeyShare[] keyShares;
     private static final byte[] MESSAGE = "test-vote|0|42".getBytes();
+    private static final byte[] GARBAGE_MESSAGE = "garbage-data".getBytes();
 
     // Generates a 3-of-4 threshold key set used by all tests in this class.
     @BeforeAll
@@ -117,6 +118,29 @@ class ThresholdCryptoTest {
                      ()
                          -> ThresholdCrypto.combineFirstValid(MESSAGE, candidates, groupKey),
                      "Must throw when two of four shares are invalid (exceeds f=1)");
+    }
+
+    // Leader signs with garbage data instead of the intended message, causing verification to fail.
+    @Test
+    void leaderSignsWithGarbageData_failsVerification() throws Exception {
+        SigShare garbageSigShare = keyShares[0].sign(GARBAGE_MESSAGE);
+
+        SigShare[] validShares = new SigShare[] {
+            garbageSigShare, // Garbage signature from the leader
+            keyShares[1].sign(MESSAGE),
+            keyShares[2].sign(MESSAGE)
+        };
+
+        Exception exception = assertThrows(
+            Exception.class,
+            () -> ThresholdCrypto.combine(MESSAGE, validShares, groupKey),
+            "ThresholdCrypto.combine should fail when one of the shares is invalid"
+        );
+
+        assertTrue(
+            exception.getMessage().contains("SigShare verification failed"),
+            "Expected SigShare verification failure due to garbage data"
+        );
     }
 
     // Verifies serializing and deserializing a share preserves its usability in combination.
