@@ -99,6 +99,9 @@ public class HotStuffImpl {
         this.n = members.size();
         this.f = (n - 1) / 3;
 
+        // Send NEW_VIEW for view 0
+        initViewZero();
+
         // Process client commands
         startCommandProcessor();
 
@@ -624,6 +627,35 @@ public class HotStuffImpl {
         if (id.equals(leaderOfNextView)) {
             System.out.println("[LEADER" + id + "] Sending NEW_VIEW to itself for view " + targetView);
             onReceive(MSG.serialize(newViewMsg));
+        }
+    }
+
+    // Send NEW_VIEW message to leader of view 0
+    private void initViewZero() {
+        try {
+            String leaderId = currentLeaderId(0);
+
+            QuorumCertificate emptyQC = new QuorumCertificate(null); // Empty QC for the first view
+            MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, emptyQC, 0 - 1, id);
+
+            System.out.println("[REPLICA" + id + "] Sending NEW_VIEW to leader of view 0: " + leaderId);
+            sendTo(leaderId, MSG.serialize(newViewMsg), 500);
+        } catch (Exception e) {
+            System.err.println("[REPLICA" + id + "] Failed to send NEW_VIEW on boot: " + e.getMessage());
+        }
+
+        if (isLeader(0)) {
+            System.out.println("[LEADER" + id + "] I am the leader for view 0, sending NEW_VIEW to myself");
+            
+            // Wait for f + 1 NEW_VIEW messages
+            List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, 0, currentTimeoutMs);
+
+            if (newViewMessages.size() < n - f) {
+                System.out.println("[LEADER" + id + "] Timeout waiting for f + 1 NEW_VIEW messages. Aborting.");
+                return;
+            }
+
+            System.out.println("[LEADER" + id + "] Received f + 1 NEW_VIEW messages. Ready to start view 0.");
         }
     }
 
