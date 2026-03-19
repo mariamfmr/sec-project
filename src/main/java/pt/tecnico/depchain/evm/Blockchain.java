@@ -17,18 +17,22 @@ public class Blockchain {
     private long blockNumber = 0;
     private final int MAX_TRANSACTIONS_PER_BLOCK = 5;
     private final long BLOCK_CREATION_INTERVAL_MS = 10000; // Create a block every 5 seconds
-    private final Map<String, Account> accounts = new HashMap<>();
+    private final Map<String, BigInteger> depCoinBalances = new HashMap<>();
 
     public List<Block> getChain() {
         return chain;
     }
 
-    private Account getAccount(String address) {
-        Account account = accounts.get(address);
-        if (account == null) {
+    private BigInteger getDepCoinBalance(String address) {
+        BigInteger balance = depCoinBalances.get(address);
+        if (balance == null) {
             throw new IllegalArgumentException("Account not found: " + address);
         }
-        return account;
+        return balance;
+    }
+
+    public void setDepCoinBalance(String address, BigInteger initialBalance) {
+        depCoinBalances.put(address, initialBalance);
     }
 
     public Blockchain() {
@@ -88,23 +92,23 @@ public class Blockchain {
     private void executeTransaction(Transaction tx) {
         try {
             // Validate transaction
-            Account senderAccount = getAccount(tx.getFrom());
-            Account recipientAccount = getAccount(tx.getTo());
+            BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
+            BigInteger recipientBalance = getDepCoinBalance(tx.getTo());
             long gasUsed = GasMechanism.calculateGasCost(tx.getInput());
             long gasFee = tx.calculateTransactionFee(gasUsed);
 
-            if (senderAccount.getBalance(tx.getFrom()).send().compareTo(BigInteger.valueOf(tx.getValue() + gasFee)) < 0) {
+            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + gasFee)) < 0) {
                 throw new IllegalArgumentException("Insufficient balance");
             }
 
             // Execute transaction
             if (tx.getInput() == null || tx.getInput().isEmpty()) {
                 // Native cryptocurrency transfer
-                senderAccount.decreaseBalance(BigInteger.valueOf(tx.getValue() + gasFee));
-                recipientAccount.increaseBalance(BigInteger.valueOf(tx.getValue()));
+                depCoinBalances.put(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)));
+                depCoinBalances.put(tx.getTo(), recipientBalance.add(BigInteger.valueOf(tx.getValue())));
             } else {
                 // Smart contract execution
-                executeSmartContract(tx.getInput(), senderAccount);
+                executeSmartContract(tx.getInput(), tx.getFrom());
             }
 
             System.out.println("Transaction executed: " + tx.getFrom() + " -> " + tx.getTo() + " : " + tx.getValue());
@@ -113,9 +117,9 @@ public class Blockchain {
         }
     }
 
-    private void executeSmartContract(String input, Account senderAccount) {
+    private void executeSmartContract(String input, String senderAddress) {
         // Use the EVM to execute the smart contract function
-        System.out.println("Executing smart contract with input: " + input);
+        System.out.println("Executing smart contract with input: " + input + " from sender=" + senderAddress);
         // Implementation depends on the EVM setup
     }
 }
