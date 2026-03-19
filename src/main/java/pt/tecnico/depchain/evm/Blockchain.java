@@ -3,9 +3,12 @@ package pt.tecnico.depchain.evm;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Queue;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.math.BigInteger;
 
 public class Blockchain {
     private final List<Block> chain = new ArrayList<>();
@@ -14,9 +17,18 @@ public class Blockchain {
     private long blockNumber = 0;
     private final int MAX_TRANSACTIONS_PER_BLOCK = 5;
     private final long BLOCK_CREATION_INTERVAL_MS = 10000; // Create a block every 5 seconds
+    private final Map<String, Account> accounts = new HashMap<>();
 
     public List<Block> getChain() {
         return chain;
+    }
+
+    private Account getAccount(String address) {
+        Account account = accounts.get(address);
+        if (account == null) {
+            throw new IllegalArgumentException("Account not found: " + address);
+        }
+        return account;
     }
 
     public Blockchain() {
@@ -32,7 +44,7 @@ public class Blockchain {
 
     // Handle client requests by adding transactions to the pool
     public void handleClientRequest(String from, String to, long value, long gasLimit, long gasPrice) {
-        Transaction tx = new Transaction(from, to, value, gasLimit, gasPrice);
+        Transaction tx = new Transaction(from, to, value, gasLimit, gasPrice, ""); // No input data for simple transfers
         transactionPool.add(tx);
         System.out.println("Transaction added: " + tx.getFrom() + " -> " + tx.getTo() + " : " + tx.getValue());
     }
@@ -47,7 +59,7 @@ public class Blockchain {
         List<Transaction> transactions = new ArrayList<>();
         while (!transactionPool.isEmpty() && transactions.size() < MAX_TRANSACTIONS_PER_BLOCK) {
             transactions.add(transactionPool.poll());
-        }
+        } // TODO should we prioritize transactions based on gas price?
 
         String blockHash = generateBlockHash(blockNumber, previousHash, transactions);
         Block block = new Block(blockNumber, blockHash, previousHash, transactions);
@@ -69,5 +81,41 @@ public class Blockchain {
         for (Block block : chain) {
             System.out.println("Block " + block.getNumber() + ": " + block.getTransactions().size() + " transactions, Hash: " + block.getHash());
         }
+    }
+
+    // Execute smart contract functions.
+    // It uses the EVM to execute the contract bytecode with the provided input data
+    private void executeTransaction(Transaction tx) {
+        try {
+            // Validate transaction
+            Account senderAccount = getAccount(tx.getFrom());
+            Account recipientAccount = getAccount(tx.getTo());
+            long gasUsed = GasMechanism.calculateGasCost(tx.getInput());
+            long gasFee = tx.calculateTransactionFee(gasUsed);
+
+            if (senderAccount.getBalance(tx.getFrom()).send().compareTo(BigInteger.valueOf(tx.getValue() + gasFee)) < 0) {
+                throw new IllegalArgumentException("Insufficient balance");
+            }
+
+            // Execute transaction
+            if (tx.getInput() == null || tx.getInput().isEmpty()) {
+                // Native cryptocurrency transfer
+                senderAccount.decreaseBalance(BigInteger.valueOf(tx.getValue() + gasFee));
+                recipientAccount.increaseBalance(BigInteger.valueOf(tx.getValue()));
+            } else {
+                // Smart contract execution
+                executeSmartContract(tx.getInput(), senderAccount);
+            }
+
+            System.out.println("Transaction executed: " + tx.getFrom() + " -> " + tx.getTo() + " : " + tx.getValue());
+        } catch (Exception e) {
+            System.err.println("Transaction failed: " + e.getMessage());
+        }
+    }
+
+    private void executeSmartContract(String input, Account senderAccount) {
+        // Use the EVM to execute the smart contract function
+        System.out.println("Executing smart contract with input: " + input);
+        // Implementation depends on the EVM setup
     }
 }

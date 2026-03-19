@@ -6,13 +6,19 @@ public class Transaction {
     private final long value;
     private final long gasLimit;
     private final long gasPrice;
+    private final String input; // smart contract calls
 
-    public Transaction(String from, String to, long value, long gasLimit, long gasPrice) {
+    public Transaction(String from, String to, long value, long gasLimit, long gasPrice, String input) {
         this.from = from;
         this.to = to;
         this.value = value;
         this.gasLimit = gasLimit;
         this.gasPrice = gasPrice;
+        this.input = input;
+    }
+
+    public String getInput() {
+        return input;
     }
 
     public String getFrom() {
