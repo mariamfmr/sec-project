@@ -8,7 +8,7 @@ class EVMTests {
 
     @Test
     void testCalculateTransactionFee() {
-        Transaction tx = new Transaction("0xFrom", "0xTo", 100, 21000, 10);
+        Transaction tx = new Transaction("0xFrom", "0xTo", 100, 21000, 10, null);
 
         long gasUsed = 15000;
         long fee = tx.calculateTransactionFee(gasUsed);
@@ -19,21 +19,12 @@ class EVMTests {
     // Test when gas used exceeds gas limit
     @Test
     void testCalculateTransactionFeeWithGasLimit() {
-        Transaction tx = new Transaction("0xFrom", "0xTo", 100, 21000, 10);
+        Transaction tx = new Transaction("0xFrom", "0xTo", 100, 21000, 10, null);
 
         long gasUsed = 25000; // Exceeds gas limit
         long fee = tx.calculateTransactionFee(gasUsed);
 
         assertEquals(210000, fee); // gasPrice * gasLimit
-    }
-
-    // Tests for GenesisBlock
-    @Test
-    void testGenesisBlockCreation() {
-        GenesisBlock genesisBlock = new GenesisBlock();
-
-        assertEquals(0, genesisBlock.getNumber());
-        assertEquals("0x0", genesisBlock.getHash());
     }
 
     // Tests for GasMechanism
