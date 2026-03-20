@@ -5,6 +5,10 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
 import threshsig.Dealer;
 import threshsig.GroupKey;
 import threshsig.KeyShare;
@@ -102,39 +106,92 @@ public final class ThresholdCrypto {
         return packShares(shares);
     }
 
-    // Combines the first valid k-sized subset of SigShares into a single signature, tolerating up to f invalid shares.
-    // Exhaustively tries all C(n, k) subsets of size k and returns the first valid combination or throws if none exist.
+    // Verifies each candidate share individually (using the original threshsig
+    // verifier logic) and combines the first k valid shares.
     public static byte[] combineFirstValid(byte[] message, SigShare[] candidates, GroupKey groupKey) throws Exception {
         int k = groupKey.getK();
-        int n = candidates.length;
-        if (n < k) {
-            throw new Exception("Not enough shares: need " + k + ", have " + n);
+        if (candidates.length < k) {
+            throw new Exception("Not enough shares: need " + k + ", have " + candidates.length);
         }
-        // Fast path: only one possible combination
-        if (n == k) {
-            return combine(message, candidates, groupKey);
-        }
-        // Enumerate all C(n, k) subsets using the standard next-combination algorithm.
-        // This tolerates up to (n - k) = f Byzantine-faulty shares.
-        int[] indices = new int[k];
-        for (int i = 0; i < k; i++) indices[i] = i;
-        Exception lastFailure = null;
-        while (true) {
-            SigShare[] subset = new SigShare[k];
-            for (int i = 0; i < k; i++) subset[i] = candidates[indices[i]];
-            try {
-                return combine(message, subset, groupKey);
-            } catch (Exception e) {
-                lastFailure = e;
+
+        List<SigShare> validShares = new ArrayList<>();
+        for (SigShare candidate : candidates) {
+            if (isShareIndividuallyValid(message, candidate, groupKey)) {
+                validShares.add(candidate);
+                if (validShares.size() == k) {
+                    break;
+                }
             }
-            // Advance to the next k-combination
-            int i = k - 1;
-            while (i >= 0 && indices[i] == i + n - k) i--;
-            if (i < 0) break;
-            indices[i]++;
-            for (int j = i + 1; j < k; j++) indices[j] = indices[j - 1] + 1;
         }
-        throw new Exception("No valid k-subset found among " + n + " candidates", lastFailure);
+
+        if (validShares.size() < k) {
+            throw new Exception("Not enough valid shares: need " + k + ", have " + validShares.size());
+        }
+
+        return combine(message, validShares.toArray(new SigShare[0]), groupKey);
+    }
+
+    // Copy of threshsig per-share verifier logic (SigShare.verify CHECKVERIFIER loop)
+    // adapted to validate one share at a time.
+    private static boolean isShareIndividuallyValid(byte[] message, SigShare share, GroupKey groupKey) {
+        if (share == null) {
+            return false;
+        }
+
+        try {
+            BigInteger n = groupKey.getModulus();
+            BigInteger x = (new BigInteger(message)).mod(n);
+            BigInteger delta = factorial(groupKey.getL());
+            BigInteger four = BigInteger.valueOf(4L);
+            BigInteger two = BigInteger.valueOf(2L);
+            BigInteger xtilde = x.modPow(four.multiply(delta), n);
+
+            // The threshsig verifier object is package-private; read fields via reflection.
+            Field verField = SigShare.class.getDeclaredField("sigVerifier");
+            verField.setAccessible(true);
+            Object ver = verField.get(share);
+            if (ver == null) {
+                return false;
+            }
+
+            Class<?> verClass = ver.getClass();
+            Method mZ = verClass.getMethod("getZ");
+            Method mC = verClass.getMethod("getC");
+            Method mSV = verClass.getMethod("getShareVerifier");
+            Method mGV = verClass.getMethod("getGroupVerifier");
+            mZ.setAccessible(true);
+            mC.setAccessible(true);
+            mSV.setAccessible(true);
+            mGV.setAccessible(true);
+
+            BigInteger z = (BigInteger)mZ.invoke(ver);
+            BigInteger c = (BigInteger)mC.invoke(ver);
+            BigInteger shareVerifier = (BigInteger)mSV.invoke(ver);
+            BigInteger groupVerifier = (BigInteger)mGV.invoke(ver);
+
+            MessageDigest md = MessageDigest.getInstance("SHA");
+            md.update(groupVerifier.toByteArray());
+            md.update(xtilde.toByteArray());
+            md.update(shareVerifier.toByteArray());
+
+            BigInteger xi = share.getSig();
+            md.update(xi.modPow(two, n).toByteArray());
+
+            BigInteger vz = groupVerifier.modPow(z, n);
+            BigInteger vinegc = shareVerifier.modPow(c, n).modInverse(n);
+            md.update(vz.multiply(vinegc).mod(n).toByteArray());
+
+            BigInteger xtildez = xtilde.modPow(z, n);
+            BigInteger xineg2c = xi.modPow(c, n).modInverse(n);
+            md.update(xineg2c.multiply(xtildez).mod(n).toByteArray());
+
+            BigInteger result = new BigInteger(md.digest()).mod(n);
+            return result.equals(c);
+        } catch (NoSuchAlgorithmException e) {
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // Verify a packed set of SigShares (as stored in a QC) against the group public key.
