@@ -4,6 +4,7 @@ pragma solidity ^0.8.0;
 /**
  * @title ISTCoin
  * @dev ERC-20 token implementation with frontrunning-resistant approval mechanism.
+ *      solc --abi --bin --optimize --overwrite -o build src/main/java/pt/tecnico/depchain/evm/ISTCoin.sol
  */
 contract ISTCoin {
     string public name = "IST Coin";
