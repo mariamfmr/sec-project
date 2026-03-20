@@ -46,20 +46,24 @@ public class DepChainClient implements Closeable {
                 while (true) {
                     Message msg = apl.aplReceive(socket, clientId, keyPair.getPrivate());
                     byte[] data = msg.getMsg().toByteArray();
-                    ClientReply reply = (ClientReply)CryptoUtils.deserialize(data, data.length);
-                    
+                    ClientReply reply = (ClientReply) CryptoUtils.deserialize(data, data.length);
+
                     // Verify the reply
                     if (verifyReply(reply)) {
-                        System.out.println("[CLIENT] Received valid reply: " + reply);
+                        synchronized (System.out) {
+                            System.out.println("\n[CLIENT] Received valid reply: " + reply);
+                        }
                         trackReply(reply.getRequestId());
                     } else {
-                        System.err.println("[CLIENT] Received invalid reply: " + reply);
+                        synchronized (System.out) {
+                            System.err.println("\n[CLIENT] Received invalid reply: " + reply);
+                        }
                     }
-
-                    System.out.print("> ");
                 }
             } catch (Exception e) {
-                System.err.println("[CLIENT] Error receiving reply: " + e.getMessage());
+                synchronized (System.out) {
+                    System.err.println("\n[CLIENT] Error receiving reply: " + e.getMessage());
+                }
             }
         }).start();
     }
