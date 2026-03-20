@@ -23,6 +23,7 @@ import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import pt.tecnico.depchain.evm.Block;
 import pt.tecnico.depchain.evm.Blockchain;
 import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.evm.Mempool;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 import threshsig.SigShare;

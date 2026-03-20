@@ -30,4 +30,27 @@ public class Block {
     public List<Transaction> getTransactions() {
         return transactions;
     }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (obj == this) {
+            return true;
+        }
+        if (obj == null || obj.getClass() != getClass()) {
+            return false;
+        }
+        Block other = (Block) obj;
+        return this.hash.equals(other.hash) && this.previousHash.equals(other.previousHash)
+                && this.transactions.equals(other.transactions);
+    }
+
+
+    @Override
+    public String toString() {
+        return "Block{" +
+                "hash='" + hash + '\'' +
+                ", previousHash='" + previousHash + '\'' +
+                ", transactions=" + transactions +
+                '}';
+    }
 }

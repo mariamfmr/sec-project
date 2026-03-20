@@ -18,10 +18,7 @@ public class Blockchain {
     private final List<Block> chain = new ArrayList<>();
 
     // Track balances for native cryptocurrency 
-    private final Map<String, BigInteger> depCoinBalances = new HashMap<>();
-
-    // Track nonces for each account to prevent replay attacks 
-    private final Map<String, Long> depCoinNonces = new HashMap<>();
+    private final Map<String, Account> accounts = new HashMap<>();
 
     // Track blockchain state for validation
     private String previousHash = "0";
@@ -35,7 +32,8 @@ public class Blockchain {
 
     // Get the current nonce for an account
     public synchronized long getAccountNonce(String address) {
-        return depCoinNonces.getOrDefault(address, 0L);
+        Account account = accounts.get(address);
+        return account != null ? account.getNonce() : 0L;
     }
 
     // Get the current blockchain chain
@@ -45,7 +43,8 @@ public class Blockchain {
 
     // Get the current transaction pool
     private BigInteger getDepCoinBalance(String address) {
-        BigInteger balance = depCoinBalances.get(address);
+        Account account = accounts.get(address);
+        BigInteger balance = account != null ? account.getBalance() : null;
         if (balance == null) {
             throw new IllegalArgumentException("Account not found: " + address);
         }
@@ -54,8 +53,7 @@ public class Blockchain {
 
     // Set initial balance for an account 
     public void setDepCoinBalance(String address, BigInteger initialBalance) {
-        depCoinBalances.put(address, initialBalance);
-        depCoinNonces.putIfAbsent(address, 0L);
+        accounts.put(address, new Account(initialBalance, 0L));
     }
 
     // Initialize the blockchain with a genesis block that sets up initial account balances and nonces.
@@ -129,15 +127,22 @@ public class Blockchain {
             if (tx.getInput() == null || tx.getInput().isEmpty()) {
                 // Native cryptocurrency transfer
                 BigInteger recipientBalance = getDepCoinBalance(tx.getTo());
-                depCoinBalances.put(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)));
-                depCoinBalances.put(tx.getTo(), recipientBalance.add(BigInteger.valueOf(tx.getValue())));
+                accounts.put(tx.getFrom(), new Account(senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)),
+                        getAccountNonce(tx.getFrom())));
+                accounts.put(tx.getTo(), new Account(recipientBalance.add(BigInteger.valueOf(tx.getValue())),
+                        getAccountNonce(tx.getTo())));
             } else {
                 // Smart contract execution
                 executeSmartContract(tx.getInput(), tx.getFrom());
-                depCoinBalances.put(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(gasFee)));
+                accounts.put(tx.getFrom(), new Account(senderBalance.subtract(BigInteger.valueOf(gasFee)),
+                        getAccountNonce(tx.getFrom())));
             }
 
-            depCoinNonces.put(tx.getFrom(), depCoinNonces.getOrDefault(tx.getFrom(), 0L) + 1L);
+            if (accounts.containsKey(tx.getFrom())) {
+                accounts.get(tx.getFrom()).incrementNonce(); // Increment nonce after successful execution
+            } else {
+                throw new IllegalStateException("Account not found: " + tx.getFrom());
+            }
 
             System.out.println("Transaction executed: " + tx.getFrom() + " -> " + tx.getTo() + " : " + tx.getValue());
             return true;
@@ -151,7 +156,7 @@ public class Blockchain {
     public boolean isTransactionValidByState(Transaction tx) {
         try {
             // Validate nonce to prevent replay attacks
-            long expectedNonce = depCoinNonces.getOrDefault(tx.getFrom(), 0L);
+            long expectedNonce = accounts.containsKey(tx.getFrom()) ? accounts.get(tx.getFrom()).getNonce() : 0L;
             if (tx.getNonce() != expectedNonce) {
                 System.err.println("Nonce mismatch for " + tx.getFrom() + ": expected " + expectedNonce +
                         ", got " + tx.getNonce());
@@ -202,15 +207,14 @@ public class Blockchain {
             }
 
             GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
-            depCoinBalances.putAll(genesis.getInitialBalances());
-            depCoinNonces.putAll(genesis.getInitialNonces());
+            accounts.putAll(genesis.getState());
 
             chain.add(genesis);
             previousHash = genesis.getHash();
             blockNumber = 1;
 
             persistBlock(genesis);
-            System.out.println("Genesis block loaded with " + genesis.getInitialBalances().size() + " accounts.");
+            System.out.println("Genesis block loaded with " + genesis.getState().size() + " accounts.");
         } catch (Exception e) {
             System.err.println("Failed to initialize genesis block: " + e.getMessage());
         }
@@ -226,11 +230,11 @@ public class Blockchain {
             persisted.transactions = block.getTransactions().stream().map(PersistedTransaction::from).collect(Collectors.toList());
             persisted.state = new HashMap<>();
 
-            for (Map.Entry<String, BigInteger> entry : depCoinBalances.entrySet()) {
+            for (Map.Entry<String, Account> entry : accounts.entrySet()) {
                 String address = entry.getKey();
                 PersistedAccountState accountState = new PersistedAccountState();
-                accountState.balance = entry.getValue().toString();
-                accountState.nonce = depCoinNonces.getOrDefault(address, 0L);
+                accountState.balance = entry.getValue().getBalance().toString();
+                accountState.nonce = entry.getValue().getNonce();
                 persisted.state.put(address, accountState);
             }
 
