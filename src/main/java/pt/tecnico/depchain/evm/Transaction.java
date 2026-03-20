@@ -7,14 +7,20 @@ public class Transaction {
     private final long gasLimit;
     private final long gasPrice;
     private final String input; // smart contract calls
+    private final long nonce;    // prevent replay attacks
 
     public Transaction(String from, String to, long value, long gasLimit, long gasPrice, String input) {
+        this(from, to, value, gasLimit, gasPrice, input, 0);
+    }
+
+    public Transaction(String from, String to, long value, long gasLimit, long gasPrice, String input, long nonce) {
         this.from = from;
         this.to = to;
         this.value = value;
         this.gasLimit = gasLimit;
         this.gasPrice = gasPrice;
         this.input = input;
+        this.nonce = nonce;
     }
 
     public String getInput() {
@@ -39,6 +45,10 @@ public class Transaction {
 
     public long getGasPrice() {
         return gasPrice;
+    }
+
+    public long getNonce() {
+        return nonce;
     }
 
     public long calculateTransactionFee(long gasUsed) {

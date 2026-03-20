@@ -1,19 +1,28 @@
 package pt.tecnico.depchain.hotstuff;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.util.Base64;
 import java.util.*;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import pt.tecnico.depchain.client.ClientCommand;
 import pt.tecnico.depchain.client.ClientReply;
 import pt.tecnico.depchain.client.ClientRequest;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.crypto.ThresholdCrypto;
+import pt.tecnico.depchain.evm.Block;
+import pt.tecnico.depchain.evm.Blockchain;
+import pt.tecnico.depchain.evm.Transaction;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 import threshsig.SigShare;
@@ -32,6 +41,8 @@ public class HotStuffImpl {
     private final Map<String, Integer> clientPorts;
     private final int n;
     private final int f;
+    private final Blockchain blockchain;
+    private final Gson gson = new Gson();
 
     // Phase constants
     private static final String PHASE_PREPARE = "PREPARE";
@@ -42,6 +53,9 @@ public class HotStuffImpl {
     private static final String PHASE_PRECOMMIT_VOTE = "PRECOMMIT_VOTE";
     private static final String PHASE_COMMIT_VOTE = "COMMIT_VOTE";
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
+    private static final String BLOCK_CMD_PREFIX = "BLOCKCMD::";
+    private static final int LEADER_MAX_BLOCK_TX = 5;
+    private static final long LEADER_BLOCK_TIMEOUT_MS = 2000;
 
     // Timeout management with exponential backoff
     private long currentTimeoutMs = 2000;              // Initial timeout: 2 seconds
@@ -66,6 +80,9 @@ public class HotStuffImpl {
     private final Set<String> seenClientRequests = ConcurrentHashMap.newKeySet();
     private final BlockingQueue<ClientRequest> requestQueue = new LinkedBlockingQueue<>();
     private Map<Integer, String> storedProposals = new ConcurrentHashMap<>();  // View -> Proposal
+
+    // Mempool: local transaction pool managed by consensus layer (not blockchain)
+    private final Mempool mempool = new Mempool();
 
     // Each view is decided at most once
     private final Set<Integer> decidedViews = ConcurrentHashMap.newKeySet();
@@ -98,6 +115,7 @@ public class HotStuffImpl {
         this.clientPorts = Membership.getClientMembersPorts();
         this.n = members.size();
         this.f = (n - 1) / 3;
+        this.blockchain = new Blockchain();
 
         // Send NEW_VIEW for view 0
         initViewZero();
@@ -198,6 +216,16 @@ public class HotStuffImpl {
         }
 
         System.out.println("[REPLICA" + id + "] Storing proposal for view " + msg.getViewNumber() + ": " + command);
+
+        JsonObject proposedPayload = decodeBlockCommand(command);
+        if (proposedPayload != null) {
+            Block proposedBlock = extractBlock(proposedPayload);
+            if (!isLeaderProposalValid(proposedBlock)) {
+                System.err.println("[REPLICA" + id + "] Rejecting PREPARE: leader proposed invalid or unknown transactions");
+                return;
+            }
+        }
+
         storedProposals.put(msg.getViewNumber(), command);    
         blocksById.put(msg.getNode().getId(), msg.getNode());
 
@@ -516,9 +544,34 @@ public class HotStuffImpl {
 
         String committed = msg.getJustification().getNode().getCommand();
         System.out.println("[" + id + "] Committed command: " + committed);
-        ClientCommand d = ClientCommand.decodeClientCommand(committed);
-        if (d != null) {
-            sendClientReply(d.getClientId(), d.getRequestId(), true);
+        JsonObject committedPayload = decodeBlockCommand(committed);
+        if (committedPayload != null) {
+            Block block = extractBlock(committedPayload);
+            if (block == null) {
+                System.err.println("[" + id + "] Invalid committed block payload");
+                return;
+            }
+            blockchain.applyCommittedBlock(block);
+            
+            // Remove committed transactions from local mempool
+            mempool.remove(block.getTransactions());
+
+            JsonArray acks = committedPayload.has("acks") ? committedPayload.getAsJsonArray("acks") : null;
+            if (acks != null) {
+                for (int i = 0; i < acks.size(); i++) {
+                    JsonObject ack = acks.get(i).getAsJsonObject();
+                    String clientId = ack.has("clientId") ? ack.get("clientId").getAsString() : null;
+                    String requestId = ack.has("requestId") ? ack.get("requestId").getAsString() : null;
+                    if (clientId != null && requestId != null) {
+                        sendClientReply(clientId, requestId, true);
+                    }
+                }
+            }
+        } else {
+            ClientCommand d = ClientCommand.decodeClientCommand(committed);
+            if (d != null) {
+                sendClientReply(d.getClientId(), d.getRequestId(), true);
+            }
         }
         System.out.println("[" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
 
@@ -1010,6 +1063,14 @@ public class HotStuffImpl {
             return;
         }
 
+        Transaction parsedTx = parseTransactionCommand(req.getCommand());
+        if (parsedTx != null) {
+            // Add to local mempool instead of blockchain
+            mempool.add(parsedTx);
+            System.out.println("[REPLICA" + id + "] Added tx to mempool: " + parsedTx.getFrom() + " -> " +
+                               parsedTx.getTo() + " : " + parsedTx.getValue());
+        }
+
         requestQueue.offer(req);
         System.out.println("Queued client request: " + req.getRequestId());
     }
@@ -1053,21 +1114,37 @@ public class HotStuffImpl {
 
                     System.out.println("[PROCESSOR" + id + "] Processing request: " + req.getRequestId());
 
-                    // Only leader proposes
+                    // Only leader proposes; non-leaders await consensus
                     if (!isLeader(curRound.get())) {
-                        System.out.println("[PROCESSOR" + id + "] Not leader, forwarding request to leader");
-                        sendTo(currentLeaderId(curRound.get()), CryptoUtils.serializeObject(req), 500);
+                        System.out.println("[PROCESSOR" + id + "] Not leader for current view, skipping proposal");
                         continue;
                     }
 
-                    System.out.println("[PROCESSOR" + id + "] Proposing command: " + req.getRequestId());
-                    String encodedCommand =
-                        ClientCommand.encodeClientCommand(req.getClientId(), req.getRequestId(), req.getCommand());
+                    List<ClientRequest> batch = collectLeaderBatch(req, LEADER_MAX_BLOCK_TX, LEADER_BLOCK_TIMEOUT_MS);
+                    List<ClientRequest> acceptedRequests = new ArrayList<>();
+                    for (ClientRequest request : batch) {
+                        if (parseTransactionCommand(request.getCommand()) != null) {
+                            acceptedRequests.add(request);
+                        }
+                    }
+
+                    if (acceptedRequests.isEmpty()) {
+                        continue;
+                    }
+
+                    // Build block from local mempool
+                    Block candidateBlock = buildBlockFromMempool();
+                    if (candidateBlock == null) {
+                        continue;
+                    }
+
+                    String encodedCommand = encodeBlockCommand(candidateBlock, acceptedRequests);
 
                     // blocks until the full consensus round completes
                     preparePhase(encodedCommand, 5000);
 
-                    System.out.println("[PROCESSOR" + id + "] Consensus completed for: " + req.getRequestId());
+                    System.out.println("[PROCESSOR" + id + "] Consensus completed for block " +
+                                       candidateBlock.getNumber());
                 } catch (InterruptedException e) {
                     if (running) {
                         System.out.println("[PROCESSOR" + id + "] Interrupted: " + e.getMessage());
@@ -1137,6 +1214,176 @@ public class HotStuffImpl {
     private void clearOldProposals(int currentView) {
         storedProposals.keySet().removeIf(view -> view < currentView - 1);
         System.out.println("[REPLICA" + id + "] Cleared proposals for views older than " + (currentView - 1));
+    }
+
+    private List<ClientRequest> collectLeaderBatch(ClientRequest first,
+                                                   int maxBlockSize,
+                                                   long blockTimeoutMs) throws InterruptedException {
+        List<ClientRequest> batch = new ArrayList<>();
+        batch.add(first);
+
+        long deadline = System.currentTimeMillis() + blockTimeoutMs;
+        while (batch.size() < maxBlockSize) {
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) {
+                break;
+            }
+
+            ClientRequest next = requestQueue.poll(remaining, TimeUnit.MILLISECONDS);
+            if (next == null) {
+                break;
+            }
+            batch.add(next);
+        }
+
+        return batch;
+    }
+
+    private Transaction parseTransactionCommand(String command) {
+        if (command == null) {
+            return null;
+        }
+
+        String[] parts = command.split(",", 7);
+        if (parts.length < 6) {
+            return null;
+        }
+
+        try {
+            String from = parts[0].trim();
+            String toRaw = parts[1].trim();
+            String to = "null".equalsIgnoreCase(toRaw) ? null : toRaw;
+            long value = Long.parseLong(parts[2].trim());
+            long gasLimit = Long.parseLong(parts[3].trim());
+            long gasPrice = Long.parseLong(parts[4].trim());
+            long nonce = Long.parseLong(parts[5].trim());
+            String input = parts.length == 7 ? parts[6].trim() : "";
+
+            return new Transaction(from, to, value, gasLimit, gasPrice, input, nonce);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // Build a block from the local mempool, selecting transactions by fee in descending order.
+    private synchronized Block buildBlockFromMempool() {
+        if (mempool.size() == 0) {
+            System.out.println("[LEADER" + id + "] Mempool empty, cannot build block");
+            return null;
+        }
+
+        // Get block number and hash from blockchain state
+        List<Block> chain = blockchain.getChain();
+        long blockNumber = chain.size();
+        Block lastBlock = chain.isEmpty() ? null : chain.get(chain.size() - 1);
+        String previousHash = lastBlock != null ? lastBlock.getHash() : "0";
+
+        // Get pending txs sorted by fee (descending)
+        List<Transaction> candidates = mempool.getPending(true);
+
+        // Select top LEADER_MAX_BLOCK_TX valid transactions
+        List<Transaction> selected = new ArrayList<>();
+        for (Transaction tx : candidates) {
+            if (selected.size() >= LEADER_MAX_BLOCK_TX) break;
+            if (blockchain.isTransactionValidByState(tx)) {
+                selected.add(tx);
+            }
+        }
+
+        if (selected.isEmpty()) {
+            System.out.println("[LEADER" + id + "] No valid txs in mempool for block");
+            return null;
+        }
+
+        // Create block
+        String blockHash = String.valueOf((blockNumber + previousHash + selected.toString()).hashCode());
+        Block block = new Block(blockNumber, blockHash, previousHash, selected);
+        System.out.println("[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() + " txs from mempool");
+        return block;
+    }
+
+    private String encodeBlockCommand(Block block, List<ClientRequest> requests) {
+        JsonObject payload = new JsonObject();
+        payload.add("block", gson.toJsonTree(block));
+
+        JsonArray acks = new JsonArray();
+        for (ClientRequest req : requests) {
+            JsonObject ack = new JsonObject();
+            ack.addProperty("clientId", req.getClientId());
+            ack.addProperty("requestId", req.getRequestId());
+            acks.add(ack);
+        }
+        payload.add("acks", acks);
+
+        String json = gson.toJson(payload);
+        String b64 = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+        return BLOCK_CMD_PREFIX + b64;
+    }
+
+    private JsonObject decodeBlockCommand(String encoded) {
+        try {
+            if (encoded == null || !encoded.startsWith(BLOCK_CMD_PREFIX)) {
+                return null;
+            }
+            String b64 = encoded.substring(BLOCK_CMD_PREFIX.length());
+            String json = new String(Base64.getDecoder().decode(b64), StandardCharsets.UTF_8);
+            return gson.fromJson(json, JsonObject.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Block extractBlock(JsonObject payload) {
+        try {
+            if (payload == null || !payload.has("block")) {
+                return null;
+            }
+            return gson.fromJson(payload.get("block"), Block.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean isLeaderProposalValid(Block block) {
+        if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
+            return false;
+        }
+
+        // This ensures all replicas validate identically
+        Map<String, Long> tempNonces = new HashMap<>();
+
+        long previousFee = Long.MAX_VALUE;
+        for (Transaction candidate : block.getTransactions()) {
+
+            // This is replicated identically on all nodes
+            if (!blockchain.isTransactionValidByState(candidate)) {
+                System.err.println("[REPLICA" + id + "] Leader proposed invalid transaction: " + candidate.getFrom());
+                return false;
+            }
+
+            // ALREADY validated above, but we still simulate nonce progression for fee ordering check
+            // (This ensures all replicas check fees in the same simulated state)
+            long expectedNonce = tempNonces.computeIfAbsent(candidate.getFrom(), 
+                key -> blockchain.getAccountNonce(key));
+            
+            if (candidate.getNonce() != expectedNonce) {
+                System.err.println("[REPLICA" + id + "] Nonce mismatch in block for " + candidate.getFrom() + 
+                                   ": expected " + expectedNonce + ", got " + candidate.getNonce());
+                return false;
+            }
+
+            // Advance nonce for this sender
+            tempNonces.put(candidate.getFrom(), expectedNonce + 1);
+
+            long offeredFee = candidate.calculateTransactionFee(candidate.getGasLimit());
+            if (offeredFee > previousFee) {
+                System.err.println("[REPLICA" + id + "] Leader proposed out-of-order txs by fee");
+                return false;
+            }
+            previousFee = offeredFee;
+        }
+
+        return true;
     }
 
     // Shuts down the replica by stopping all background threads and clearing state.

@@ -4,36 +4,46 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
-import java.util.Queue;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 
 public class Blockchain {
+
+    // In-memory blockchain representation
     private final List<Block> chain = new ArrayList<>();
-    private final Queue<Transaction> transactionPool = new LinkedList<>();
-    private String previousHash = "0"; // Genesis block's previous hash is 0
-    private long blockNumber = 0;
-    private final int MAX_TRANSACTIONS_PER_BLOCK = 5;
-    private final long BLOCK_CREATION_INTERVAL_MS = 10000; // Create a block every 5 seconds
+
+    // Track balances for native cryptocurrency 
     private final Map<String, BigInteger> depCoinBalances = new HashMap<>();
+
+    // Track nonces for each account to prevent replay attacks 
     private final Map<String, Long> depCoinNonces = new HashMap<>();
+
+    // Track blockchain state for validation
+    private String previousHash = "0";
+    private long blockNumber = 0;
+
     private static final Path GENESIS_PATH = Path.of("src/main/resources/evm/genesis.json");
     private static final Path BLOCK_PERSISTENCE_DIR = Path.of("target/depchain-blocks");
+    
+    // Gson instance for JSON serialization/deserialization
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 
+    // Get the current nonce for an account
+    public synchronized long getAccountNonce(String address) {
+        return depCoinNonces.getOrDefault(address, 0L);
+    }
+
+    // Get the current blockchain chain
     public List<Block> getChain() {
         return chain;
     }
 
+    // Get the current transaction pool
     private BigInteger getDepCoinBalance(String address) {
         BigInteger balance = depCoinBalances.get(address);
         if (balance == null) {
@@ -42,71 +52,56 @@ public class Blockchain {
         return balance;
     }
 
+    // Set initial balance for an account 
     public void setDepCoinBalance(String address, BigInteger initialBalance) {
         depCoinBalances.put(address, initialBalance);
         depCoinNonces.putIfAbsent(address, 0L);
     }
 
+    // Initialize the blockchain with a genesis block that sets up initial account balances and nonces.
     public Blockchain() {
         initializeGenesisBlock();
-
-        // Start the timer to create blocks periodically
-        Timer timer = new Timer();
-        timer.schedule(new TimerTask() {
-            @Override
-            public void run() {
-                createBlock();
-            }
-        }, 0, BLOCK_CREATION_INTERVAL_MS); // Create a block
     }
 
-    // Handle client requests by adding transactions to the pool
-    public void handleClientRequest(String from, String to, long value, long gasLimit, long gasPrice) {
-        Transaction tx = new Transaction(from, to, value, gasLimit, gasPrice, ""); // No input data for simple transfers
-        transactionPool.add(tx);
-        System.out.println("Transaction added: " + tx.getFrom() + " -> " + tx.getTo() + " : " + tx.getValue());
-    }
-
-    // Create a block from the transaction pool
-    private void createBlock() {
-        if (transactionPool.isEmpty()) {
-            System.out.println("No transactions to create a block.");
-            return;
+    // Called after consensus decide. All replicas apply the block by validating and executing transactions.
+    // Validation is state-based (nonce, balance, gas). All replicas must reach consensus: either ALL accept or ALL reject.
+    public synchronized void applyCommittedBlock(Block committedBlock) {
+        if (committedBlock == null) {
+            throw new IllegalStateException("Committed block cannot be null");
         }
 
-        List<Transaction> candidates = new ArrayList<>();
-        while (!transactionPool.isEmpty() && candidates.size() < MAX_TRANSACTIONS_PER_BLOCK) {
-            candidates.add(transactionPool.poll());
+        // Validate block chain integrity
+        if (!committedBlock.getPreviousHash().equals(previousHash)) {
+            throw new IllegalStateException("Block chain broken: previousHash mismatch. Expected: " + previousHash +
+                    ", got: " + committedBlock.getPreviousHash());
         }
 
-        candidates.sort(Comparator.comparingLong((Transaction t) ->
-                t.calculateTransactionFee(t.getGasLimit())).reversed());
+        if (committedBlock.getNumber() != blockNumber) {
+            throw new IllegalStateException("Block number mismatch. Expected: " + blockNumber +
+                    ", got: " + committedBlock.getNumber());
+        }
 
-        List<Transaction> transactions = new ArrayList<>();
-        for (Transaction tx : candidates) {
-            if (executeTransaction(tx)) {
-                transactions.add(tx);
+        // Validate all transactions before executing any
+        // This ensures all replicas either accept or reject the block together
+        for (Transaction tx : committedBlock.getTransactions()) {
+            if (!isTransactionValidByState(tx)) {
+                throw new IllegalStateException("Invalid transaction in block: " + tx.getFrom() + " -> " +
+                        tx.getTo() + " : " + tx.getValue());
             }
         }
 
-        if (transactions.isEmpty()) {
-            System.out.println("No valid transactions to include in block.");
-            return;
+        // Execute all transactions (now guaranteed to be valid)
+        for (Transaction tx : committedBlock.getTransactions()) {
+            executeTransaction(tx);
         }
 
-        String blockHash = generateBlockHash(blockNumber, previousHash, transactions);
-        Block block = new Block(blockNumber, blockHash, previousHash, transactions);
-        chain.add(block);
-        previousHash = blockHash;
-        blockNumber++;
-        persistBlock(block);
+        chain.add(committedBlock);
+        previousHash = committedBlock.getHash();
+        blockNumber = committedBlock.getNumber() + 1;
+        persistBlock(committedBlock);
 
-        System.out.println("Block created: " + block.getNumber() + " with " + transactions.size() + " transactions.");
-    }
-
-    // Generate a simple hash for the block
-    private String generateBlockHash(long blockNumber, String previousHash, List<Transaction> transactions) {
-        return String.valueOf((blockNumber + previousHash + transactions.toString()).hashCode());
+        System.out.println("Committed block applied: " + committedBlock.getNumber() +
+                " with " + committedBlock.getTransactions().size() + " transactions.");
     }
 
     // Print the blockchain
@@ -148,6 +143,47 @@ public class Blockchain {
             return true;
         } catch (Exception e) {
             System.err.println("Transaction failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    // Validate transaction by state rules: nonce, balance, gas
+    public boolean isTransactionValidByState(Transaction tx) {
+        try {
+            // Validate nonce to prevent replay attacks
+            long expectedNonce = depCoinNonces.getOrDefault(tx.getFrom(), 0L);
+            if (tx.getNonce() != expectedNonce) {
+                System.err.println("Nonce mismatch for " + tx.getFrom() + ": expected " + expectedNonce +
+                        ", got " + tx.getNonce());
+                return false;
+            }
+
+            BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
+            long gasUsed = GasMechanism.calculateGasCost(tx.getInput());
+            long gasFee = tx.calculateTransactionFee(gasUsed);
+
+            if (tx.getGasLimit() <= 0 || tx.getGasPrice() <= 0) {
+                return false;
+            }
+
+            if (tx.getValue() < 0) {
+                return false;
+            }
+
+            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + gasFee)) < 0) {
+                System.err.println("Insufficient balance for " + tx.getFrom() + ": have " + senderBalance +
+                        ", need " + (tx.getValue() + gasFee));
+                return false;
+            }
+
+            if ((tx.getInput() == null || tx.getInput().isEmpty()) && tx.getTo() == null) {
+                System.err.println("Invalid tx: no recipient and no smart contract input");
+                return false;
+            }
+
+            return true;
+        } catch (Exception e) {
+            System.err.println("Validation error: " + e.getMessage());
             return false;
         }
     }
@@ -220,6 +256,7 @@ public class Blockchain {
         long value;
         long gas_limit;
         long gas_price;
+        long nonce;
         String input;
 
         static PersistedTransaction from(Transaction tx) {
@@ -229,6 +266,7 @@ public class Blockchain {
             persisted.value = tx.getValue();
             persisted.gas_limit = tx.getGasLimit();
             persisted.gas_price = tx.getGasPrice();
+            persisted.nonce = tx.getNonce();
             persisted.input = tx.getInput();
             return persisted;
         }
