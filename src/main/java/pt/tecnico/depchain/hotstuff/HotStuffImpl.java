@@ -223,6 +223,7 @@ public class HotStuffImpl {
             Block proposedBlock = extractBlock(proposedPayload);
             if (!isLeaderProposalValid(proposedBlock)) {
                 System.err.println("[REPLICA" + id + "] Rejecting PREPARE: leader proposed invalid or unknown transactions");
+                nextView();
                 return;
             }
         }
