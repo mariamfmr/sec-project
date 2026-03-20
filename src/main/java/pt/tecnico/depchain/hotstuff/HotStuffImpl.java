@@ -55,7 +55,8 @@ public class HotStuffImpl {
     private static final String PHASE_COMMIT_VOTE = "COMMIT_VOTE";
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
     private static final String BLOCK_CMD_PREFIX = "BLOCKCMD::";
-    private static final int LEADER_MAX_BLOCK_TX = 5;
+    private static final int LEADER_MAX_BATCH_REQUESTS = 200;
+    private static final long LEADER_MAX_BLOCK_GAS_LIMIT = 500_000L;
     private static final long LEADER_BLOCK_TIMEOUT_MS = 2000;
 
     // Timeout management with exponential backoff
@@ -1122,7 +1123,8 @@ public class HotStuffImpl {
                         continue;
                     }
 
-                    List<ClientRequest> batch = collectLeaderBatch(req, LEADER_MAX_BLOCK_TX, LEADER_BLOCK_TIMEOUT_MS);
+                    List<ClientRequest> batch =
+                        collectLeaderBatch(req, LEADER_MAX_BATCH_REQUESTS, LEADER_BLOCK_TIMEOUT_MS);
                     List<ClientRequest> acceptedRequests = new ArrayList<>();
                     for (ClientRequest request : batch) {
                         if (parseTransactionCommand(request.getCommand()) != null) {
@@ -1267,7 +1269,7 @@ public class HotStuffImpl {
         }
     }
 
-    // Build a block from the local mempool, selecting transactions by fee in descending order.
+    // Build a block from the local mempool, selecting txs by gas price under block gas limit.
     private synchronized Block buildBlockFromMempool() {
         if (mempool.size() == 0) {
             System.out.println("[LEADER" + id + "] Mempool empty, cannot build block");
@@ -1280,22 +1282,28 @@ public class HotStuffImpl {
         Block lastBlock = chain.isEmpty() ? null : chain.get(chain.size() - 1);
         String previousHash = lastBlock != null ? lastBlock.getHash() : "0";
 
-        // Get pending txs sorted by fee (descending)
-        List<Transaction> candidates = mempool.getPending(true);
+        // Get pending txs sorted by gas price (descending)
+        List<Transaction> candidates = mempool.getPending();
+        candidates.sort(Comparator.comparingLong(Transaction::getGasPrice).reversed());
 
-        // Select top LEADER_MAX_BLOCK_TX valid transactions while enforcing per-sender nonce order.
+        // Select valid transactions while enforcing per-sender nonce order and block gas cap.
         Map<String, Long> expectedNonces = new HashMap<>();
         List<Transaction> selected = new ArrayList<>();
+        long selectedGasLimit = 0L;
         for (Transaction tx : candidates) {
-            if (selected.size() >= LEADER_MAX_BLOCK_TX) break;
-
             long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
             if (tx.getNonce() != expectedNonce) {
                 continue;
             }
 
+            long txGasLimit = tx.getGasLimit();
+            if (selectedGasLimit + txGasLimit > LEADER_MAX_BLOCK_GAS_LIMIT) {
+                continue;
+            }
+
             if (blockchain.isTransactionValidByState(tx)) {
                 selected.add(tx);
+                selectedGasLimit += txGasLimit;
                 expectedNonces.put(tx.getFrom(), expectedNonce + 1);
             }
         }
@@ -1308,7 +1316,9 @@ public class HotStuffImpl {
         // Create block
         String blockHash = String.valueOf((blockNumber + previousHash + selected.toString()).hashCode());
         Block block = new Block(blockNumber, blockHash, previousHash, selected);
-        System.out.println("[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() + " txs from mempool");
+        System.out.println("[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() +
+                           " txs from mempool (gasLimit=" + selectedGasLimit + "/" +
+                           LEADER_MAX_BLOCK_GAS_LIMIT + ")");
         return block;
     }
 
