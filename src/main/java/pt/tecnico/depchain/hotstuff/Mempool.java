@@ -1,4 +1,6 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.hotstuff;
+
+import pt.tecnico.depchain.evm.Transaction;
 
 import java.util.ArrayList;
 import java.util.Comparator;

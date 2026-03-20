@@ -23,7 +23,6 @@ import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import pt.tecnico.depchain.evm.Block;
 import pt.tecnico.depchain.evm.Blockchain;
 import pt.tecnico.depchain.evm.Transaction;
-import pt.tecnico.depchain.evm.Mempool;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 import threshsig.SigShare;
@@ -1244,27 +1243,10 @@ public class HotStuffImpl {
     }
 
     private Transaction parseTransactionCommand(String command) {
-        if (command == null) {
-            return null;
-        }
-
-        String[] parts = command.split(",", 7);
-        if (parts.length < 6) {
-            return null;
-        }
-
         try {
-            String from = parts[0].trim();
-            String toRaw = parts[1].trim();
-            String to = "null".equalsIgnoreCase(toRaw) ? null : toRaw;
-            long value = Long.parseLong(parts[2].trim());
-            long gasLimit = Long.parseLong(parts[3].trim());
-            long gasPrice = Long.parseLong(parts[4].trim());
-            long nonce = Long.parseLong(parts[5].trim());
-            String input = parts.length == 7 ? parts[6].trim() : "";
-
-            return new Transaction(from, to, value, gasLimit, gasPrice, input, nonce);
+            return ClientRequest.decodeTransaction(command);
         } catch (Exception e) {
+            System.err.println("[HotStuffImpl] Failed to parse transaction command: " + e.getMessage());
             return null;
         }
     }

@@ -37,9 +37,11 @@ public class ClientMain {
         // Build DH MAC keys for client-replica communication
         Membership.buildDHClientKeys(clientId, sk);
 
-        try (DepChainClient client = new DepChainClient(clientId, new KeyPair(pk, sk));
-            Scanner scanner = new Scanner(System.in)) {
-            client.listenForReplies();
+        try (DepChainClient depChainClient = new DepChainClient(clientId, new KeyPair(pk, sk));
+             BlockchainClient blockchainClient = new BlockchainClient(clientId, new KeyPair(pk, sk), depChainClient);
+             Scanner scanner = new Scanner(System.in)) {
+
+            depChainClient.listenForReplies();
 
             System.out.println("[Client] Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
 
@@ -54,7 +56,7 @@ public class ClientMain {
                 }
 
                 try {
-                    handleMenuOption(Integer.parseInt(option), client, scanner);
+                    handleMenuOption(Integer.parseInt(option), blockchainClient, scanner);
                 } catch (NumberFormatException e) {
                     System.out.println("[Client] Invalid option! Please enter a number.");
                 } catch (Exception e) {
@@ -75,13 +77,13 @@ public class ClientMain {
         System.out.println("============================================================================");
     }
 
-    private static void handleMenuOption(int option, DepChainClient client, Scanner scanner) throws Exception {
+    private static void handleMenuOption(int option, BlockchainClient blockchainClient, Scanner scanner) throws Exception {
         switch (option) {
             case 1:
-                handleDepCoinTransfer(client, scanner);
+                handleDepCoinTransfer(blockchainClient, scanner);
                 break;
             case 2:
-                handleISTCoinMenu(client, scanner);
+                handleISTCoinMenu(blockchainClient, scanner);
                 break;
             case 0:
                 System.out.println("[Client] Exiting...");
@@ -92,45 +94,44 @@ public class ClientMain {
         }
     }
 
-    private static void handleDepCoinTransfer(DepChainClient client, Scanner scanner) throws Exception {
+    private static void handleDepCoinTransfer(BlockchainClient blockchainClient, Scanner scanner) throws Exception {
         System.out.print("Insert receiver address: ");
         String receiver = scanner.nextLine().trim();
         System.out.print("Insert amount to transfer: ");
         BigInteger amount = new BigInteger(scanner.nextLine().trim());
-
-        String requestId = client.append("transfer " + receiver + " " + amount, 15_000);
-        System.out.println("[Client] DepCoin transfer request sent. Request ID: " + requestId);
+        blockchainClient.executeExternal(receiver, amount);
     }
 
-    private static void handleISTCoinMenu(DepChainClient client, Scanner scanner) throws Exception {
+    private static void handleISTCoinMenu(BlockchainClient blockchainClient, Scanner scanner) {
         printISTCoinMenu();
         System.out.print("$ Select an option: ");
         int option = Integer.parseInt(scanner.nextLine().trim());
 
         switch (option) {
             case 1:
-                System.out.println("[Client] Currency name: " + client.append("istcoin name", 15_000));
+                System.out.println("[Client] Currency name: " + blockchainClient.name("contractAddress"));
                 break;
             case 2:
-                System.out.println("[Client] Currency symbol: " + client.append("istcoin symbol", 15_000));
+                System.out.println("[Client] Currency symbol: " + blockchainClient.symbol("contractAddress"));
                 break;
             case 3:
-                System.out.println("[Client] Decimals: " + client.append("istcoin decimals", 15_000));
+                System.out.println("[Client] Decimals: " + blockchainClient.decimals("contractAddress"));
                 break;
             case 4:
-                System.out.println("[Client] Total supply: " + client.append("istcoin totalSupply", 15_000));
+                System.out.println("[Client] Total supply: " + blockchainClient.totalSupply("contractAddress"));
                 break;
             case 5:
                 System.out.print("Insert owner address: ");
                 String owner = scanner.nextLine().trim();
-                System.out.println("[Client] Balance of " + owner + ": " + client.append("istcoin balanceOf " + owner, 15_000));
+                System.out.println("[Client] Balance of " + owner + ": " + blockchainClient.balanceOf("contractAddress", owner));
                 break;
             case 6:
                 System.out.print("Insert receiver address: ");
                 String receiver = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
                 BigInteger amount = new BigInteger(scanner.nextLine().trim());
-                System.out.println("[Client] Transfer request: " + client.append("istcoin transfer " + receiver + " " + amount, 15_000));
+                blockchainClient.transfer("contractAddress", receiver, amount);
+                System.out.println("[Client] Transfer request sent.");
                 break;
             case 7:
                 System.out.print("Insert owner address: ");
@@ -139,21 +140,23 @@ public class ClientMain {
                 String to = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
                 BigInteger value = new BigInteger(scanner.nextLine().trim());
-                System.out.println("[Client] TransferFrom request: " + client.append("istcoin transferFrom " + from + " " + to + " " + value, 15_000));
+                blockchainClient.transferFrom("contractAddress", from, to, value);
+                System.out.println("[Client] TransferFrom request sent.");
                 break;
             case 8:
                 System.out.print("Insert spender address: ");
                 String spender = scanner.nextLine().trim();
                 System.out.print("Insert amount: ");
                 BigInteger val = new BigInteger(scanner.nextLine().trim());
-                System.out.println("[Client] Approve request: " + client.append("istcoin approve " + spender + " " + val, 15_000));
+                blockchainClient.approve("contractAddress", spender, val);
+                System.out.println("[Client] Approve request sent.");
                 break;
             case 9:
                 System.out.print("Insert owner address: ");
                 String ownerAddress = scanner.nextLine().trim();
                 System.out.print("Insert spender address: ");
                 String spend = scanner.nextLine().trim();
-                System.out.println("[Client] Allowance request: " + client.append("istcoin allowance " + ownerAddress + " " + spend, 15_000));
+                System.out.println("[Client] Allowance: " + blockchainClient.allowance("contractAddress", ownerAddress, spend));
                 break;
             case 0:
                 System.out.println("[Client] Returning to main menu...");

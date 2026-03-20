@@ -1,21 +1,25 @@
 package pt.tecnico.depchain.client;
 
+import pt.tecnico.depchain.crypto.CryptoUtils;
+import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.evm.ExternalTransaction;
+import pt.tecnico.depchain.evm.ContractTransaction;
+
+
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.UUID;
 
-/**
- * ClientRequest represents a request sent by a client to the service.
- */
 public class ClientRequest implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private final String clientId;
     private final String requestId;
-    private final String command;
+    private final String command; // Serialized transaction as Base64 string
     private final long timestamp;
-    private byte[] signature; 
+    private byte[] signature;
 
     public ClientRequest(String clientId, String command) {
         this.clientId = clientId;
@@ -29,17 +33,60 @@ public class ClientRequest implements Serializable {
         return s.getBytes(StandardCharsets.UTF_8);
     }
 
-    public String getClientId() { return clientId; }
-    public String getRequestId() { return requestId; }
-    public String getCommand() { return command; }
-    public long getTimestamp() { return timestamp; }
-    public byte[] getSignature() { return signature; }
-    public void setSignature(byte[] signature) { this.signature = signature; }
+    public String getClientId() {
+        return clientId;
+    }
+
+    public String getRequestId() {
+        return requestId;
+    }
+
+    public String getCommand() {
+        return command;
+    }
+
+    public long getTimestamp() {
+        return timestamp;
+    }
+
+    public byte[] getSignature() {
+        return signature;
+    }
+
+    public void setSignature(byte[] signature) {
+        this.signature = signature;
+    }
+
+    // Encodes a serialized transaction into a Base64 string
+    public static String encodeTransaction(Transaction transaction) throws Exception {
+        String type = transaction instanceof ExternalTransaction ? "EXTERNAL" : "CONTRACT";
+        byte[] serialized = CryptoUtils.serializeObject(transaction);
+        String base64 = Base64.getEncoder().encodeToString(serialized);
+        return type + ":" + base64; 
+    }
+
+    public static Transaction decodeTransaction(String command) throws Exception {
+        String[] parts = command.split(":", 2); // Split into type and Base64 data
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Invalid command format");
+        }
+
+        String type = parts[0];
+        byte[] serialized = Base64.getDecoder().decode(parts[1]);
+
+        if ("EXTERNAL".equals(type)) {
+            return (ExternalTransaction) CryptoUtils.deserialize(serialized, serialized.length);
+        } else if ("CONTRACT".equals(type)) {
+            return (ContractTransaction) CryptoUtils.deserialize(serialized, serialized.length);
+        } else {
+            throw new IllegalArgumentException("Unknown transaction type: " + type);
+        }
+    }
 
     @Override
     public String toString() {
         return "ClientRequest{"
-            + "clientId='" + clientId + '\'' + ", requestId='" + requestId + '\'' + ", command='" + command + '\'' +
+            + "clientId='" + clientId + '\'' + ", requestId='" + requestId + '\'' + ", transaction='" + command + '\'' +
             ", timestamp=" + timestamp + ", signature=" +
             (signature == null ? "null" : Arrays.toString(Arrays.copyOf(signature, Math.min(8, signature.length)))) +
             '}';
