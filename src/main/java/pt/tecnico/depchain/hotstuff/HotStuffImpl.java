@@ -1282,12 +1282,20 @@ public class HotStuffImpl {
         // Get pending txs sorted by fee (descending)
         List<Transaction> candidates = mempool.getPending(true);
 
-        // Select top LEADER_MAX_BLOCK_TX valid transactions
+        // Select top LEADER_MAX_BLOCK_TX valid transactions while enforcing per-sender nonce order.
+        Map<String, Long> expectedNonces = new HashMap<>();
         List<Transaction> selected = new ArrayList<>();
         for (Transaction tx : candidates) {
             if (selected.size() >= LEADER_MAX_BLOCK_TX) break;
+
+            long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
+            if (tx.getNonce() != expectedNonce) {
+                continue;
+            }
+
             if (blockchain.isTransactionValidByState(tx)) {
                 selected.add(tx);
+                expectedNonces.put(tx.getFrom(), expectedNonce + 1);
             }
         }
 
@@ -1353,7 +1361,6 @@ public class HotStuffImpl {
         // This ensures all replicas validate identically
         Map<String, Long> tempNonces = new HashMap<>();
 
-        long previousFee = Long.MAX_VALUE;
         for (Transaction candidate : block.getTransactions()) {
 
             // This is replicated identically on all nodes
@@ -1375,13 +1382,6 @@ public class HotStuffImpl {
 
             // Advance nonce for this sender
             tempNonces.put(candidate.getFrom(), expectedNonce + 1);
-
-            long offeredFee = candidate.calculateTransactionFee(candidate.getGasLimit());
-            if (offeredFee > previousFee) {
-                System.err.println("[REPLICA" + id + "] Leader proposed out-of-order txs by fee");
-                return false;
-            }
-            previousFee = offeredFee;
         }
 
         return true;
