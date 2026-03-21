@@ -112,7 +112,7 @@ public class Blockchain {
 
         // Execute all transactions (now guaranteed to be valid)
         for (Transaction tx : committedBlock.getTransactions()) {
-            if (!executeTransaction(tx)) {
+            if (!executeTransaction(tx, false)) {
                 throw new IllegalStateException("Failed to execute transaction in committed block: " + tx);
             }
         }
@@ -134,7 +134,7 @@ public class Blockchain {
         }
     }
 
-    private boolean executeTransaction(Transaction tx) {
+    private boolean executeTransaction(Transaction tx, boolean genesis) {
         try {
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
             long gasUsed = GasMechanism.calculateGasCost(tx.getInput());
@@ -186,7 +186,7 @@ public class Blockchain {
                 }
             }
 
-            if (accounts.containsKey(tx.getFrom())) {
+            if (accounts.containsKey(tx.getFrom()) && !genesis) {
                 accounts.get(tx.getFrom()).incrementNonce();
             } else {
                 throw new IllegalStateException("Account not found: " + tx.getFrom());
@@ -435,7 +435,7 @@ public class Blockchain {
                 if (!isTransactionValidByState(tx)) {
                     throw new IllegalStateException("Invalid transaction in genesis: " + tx);
                 }
-                if (!executeTransaction(tx)) {
+                if (!executeTransaction(tx, true)) {
                     throw new IllegalStateException("Failed executing genesis transaction: " + tx);
                 }
             }

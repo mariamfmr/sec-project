@@ -1,2 +1,2 @@
-client1,localhost,9101
-client2,localhost,9102
+client1,localhost,9101,0xA1
+client2,localhost,9102,0xB1

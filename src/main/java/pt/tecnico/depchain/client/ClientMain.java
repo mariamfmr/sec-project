@@ -34,12 +34,14 @@ public class ClientMain {
         PublicKey pk = Membership.getPublicKey(clientId);
         if (sk == null || pk == null) throw new IllegalStateException("Missing client keys for " + clientId);
 
+        String selfAddress = Membership.getAddress(clientId);
+
         // Build DH MAC keys for client-replica communication
         Membership.buildDHClientKeys(clientId, sk);
 
         try (DepChainClient depChainClient = new DepChainClient(clientId, new KeyPair(pk, sk));
-             BlockchainClient blockchainClient = new BlockchainClient(clientId, new KeyPair(pk, sk), depChainClient);
-             Scanner scanner = new Scanner(System.in)) {
+            BlockchainClient blockchainClient = new BlockchainClient(selfAddress, new KeyPair(pk, sk), depChainClient);
+            Scanner scanner = new Scanner(System.in)) {
 
             depChainClient.listenForReplies();
 

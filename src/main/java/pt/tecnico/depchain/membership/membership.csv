@@ -1,4 +1,4 @@
-replica1,localhost,9001
-replica2,localhost,9002
-replica3,localhost,9003
-replica4,localhost,9004
+replica1,localhost,9001,0xC1
+replica2,localhost,9002,0xD1
+replica3,localhost,9003,0xE1
+replica4,localhost,9004,0xF1

@@ -1267,6 +1267,7 @@ public class HotStuffImpl {
         // Get pending txs sorted by gas price (descending)
         List<Transaction> candidates = mempool.getPending();
         candidates.sort(Comparator.comparingLong(Transaction::getGasPrice).reversed());
+        System.out.println("[buildBlockFromMempool] candidates: " + candidates);
 
         // Select valid transactions while enforcing per-sender nonce order and block gas cap.
         Map<String, Long> expectedNonces = new HashMap<>();
@@ -1275,11 +1276,13 @@ public class HotStuffImpl {
         for (Transaction tx : candidates) {
             long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
             if (tx.getNonce() != expectedNonce) {
+                System.out.println("[buildBlockFromMempool] Invalid nonce for tx from " + tx.getFrom() + " nonce: " + tx.getNonce() + ", expected: " + expectedNonce);
                 continue;
             }
 
             long txGasLimit = tx.getGasLimit();
             if (selectedGasLimit + txGasLimit > LEADER_MAX_BLOCK_GAS_LIMIT) {
+                System.out.println("[buildBlockFromMempool] Skipping tx from " + tx.getFrom() + " due to gas limit");
                 continue;
             }
 
@@ -1287,6 +1290,8 @@ public class HotStuffImpl {
                 selected.add(tx);
                 selectedGasLimit += txGasLimit;
                 expectedNonces.put(tx.getFrom(), expectedNonce + 1);
+                System.out.println("[buildBlockFromMempool] Selected tx from " + tx.getFrom() + " with nonce " + tx.getNonce() +
+                                   " and gas price " + tx.getGasPrice());
             }
         }
 

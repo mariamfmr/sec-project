@@ -23,6 +23,18 @@
     "0xC1": {
       "balance": "1000",
       "nonce": 0
+    },
+    "0xD1": {
+      "balance": "1000",
+      "nonce": 0
+    },
+    "0xE1": {
+      "balance": "1000",
+      "nonce": 0
+    },
+    "0xF1": {
+      "balance": "1000",
+      "nonce": 0
     }
   }
 }

@@ -38,18 +38,23 @@ public final class Membership {
     private static GroupKey THRESHOLD_GROUP_KEY = null;
     private static final Map<String, KeyShare> THRESHOLD_KEY_SHARES = new ConcurrentHashMap<>();
 
+    // Blockchain Addresses
+    private static final Map<String, String> ADDRESSMAP = new ConcurrentHashMap<>();
+
     // Registers replica 
-    public static void register(String id, String host, int port) {
+    public static void register(String id, String host, int port, String selfAddress) {
         if (id == null) return;
         HOSTS.put(id, host);
         PORTS.put(id, port);
+        ADDRESSMAP.put(id, selfAddress);
     }
 
     // Registers client 
-    public static void registerClient(String id, String host, int port) {
+    public static void registerClient(String id, String host, int port, String selfAddress) {
         if (id == null) return;
         CLIENTHOSTS.put(id, host);
         CLIENTPORTS.put(id, port);
+        ADDRESSMAP.put(id, selfAddress);
     }
 
     // Loads keypairs from Java Keystore file
@@ -83,14 +88,15 @@ public final class Membership {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] parts = line.split(",", -1);
-                if (parts.length < 3) continue;
+                if (parts.length < 4) continue;
                 String id = parts[0].trim();
                 String host = parts[1].trim();
                 int port = Integer.parseInt(parts[2].trim());
+                String selfAddress = parts[3].trim();
                 if (isClient) {
-                    registerClient(id, host, port);
+                    registerClient(id, host, port, selfAddress);
                 } else {
-                    register(id, host, port);
+                    register(id, host, port, selfAddress);
                 }
             }
         }
@@ -129,6 +135,8 @@ public final class Membership {
     public static Map<String, Integer> getClientMembersPorts() { return new HashMap<>(CLIENTPORTS); }
 
     public static Map<String, String> getClientMembersHosts() { return new HashMap<>(CLIENTHOSTS); }
+
+    public static String getAddress(String id) { return ADDRESSMAP.get(id); }
 
     // Builds and stores symmetric DH MAC keys for all known peers using ECDH
     public static void buildDHMacKeys(String myId, PrivateKey myPrivKey) throws Exception {
