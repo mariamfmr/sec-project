@@ -22,6 +22,7 @@ import org.hyperledger.besu.evm.account.MutableAccount;
 import org.hyperledger.besu.evm.fluent.EVMExecutor;
 import org.hyperledger.besu.evm.fluent.SimpleWorld;
 import org.hyperledger.besu.evm.frame.MessageFrame;
+import org.hyperledger.besu.evm.tracing.OperationTracer;
 
 public class Blockchain {
 
@@ -58,6 +59,10 @@ public class Blockchain {
     // Get the current blockchain chain
     public List<Block> getChain() {
         return chain;
+    }
+
+    public BigInteger getAccountBalance(String address) {
+        return getDepCoinBalance(address);
     }
 
     public String getDeployedContractAddress(String contractName) {
@@ -137,15 +142,34 @@ public class Blockchain {
     private boolean executeTransaction(Transaction tx, boolean genesis) {
         try {
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
-            long gasUsed = GasMechanism.calculateGasCost(tx.getInput());
-            long gasFee = tx.calculateTransactionFee(gasUsed);
+            long maxPossibleFee = tx.calculateTransactionFee(tx.getGasLimit());
 
-            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + gasFee)) < 0) {
-                throw new IllegalArgumentException("Insufficient balance");
+            if (!genesis && senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + maxPossibleFee)) < 0) {
+                throw new IllegalArgumentException("Insufficient balance for max gas exposure");
             }
+
+            long gasUsed;
+            String targetContractAddress = tx.getTo();
 
             String input = tx.getInput();
             boolean isContractTx = input != null && !input.isEmpty();
+
+            if (!isContractTx) {
+                gasUsed = GasMechanism.calculateGasCost(tx.getInput());
+            } else if (tx.getTo() == null || tx.getTo().isEmpty()) {
+                DeploymentResult deployment =
+                    deploySmartContract(tx.getInput(), tx.getFrom(), tx.getValue(), tx.getGasLimit());
+                targetContractAddress = deployment.contractAddress();
+                gasUsed = deployment.gasUsed();
+            } else {
+                gasUsed = executeSmartContract(tx.getInput(), tx.getFrom(), tx.getTo(), tx.getValue(), tx.getGasLimit());
+            }
+
+            long gasFee = tx.calculateTransactionFee(gasUsed);
+            long effectiveGasFee = genesis ? 0L : gasFee;
+            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + effectiveGasFee)) < 0) {
+                throw new IllegalArgumentException("Insufficient balance after measured gas accounting");
+            }
 
             if (!isContractTx) {
                 // Native cryptocurrency transfer
@@ -154,23 +178,14 @@ public class Blockchain {
                 }
                 BigInteger recipientBalance = getDepCoinBalance(tx.getTo());
                 accounts.put(tx.getFrom(),
-                        new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)),
+                    new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + effectiveGasFee)),
                                 getAccountNonce(tx.getFrom())));
                 accounts.put(tx.getTo(),
                         new Account(tx.getTo(), recipientBalance.add(BigInteger.valueOf(tx.getValue())),
                                 getAccountNonce(tx.getTo())));
             } else {
-                String targetContractAddress;
-                if (tx.getTo() == null || tx.getTo().isEmpty()) {
-                    targetContractAddress =
-                            deploySmartContract(tx.getInput(), tx.getFrom(), tx.getValue(), tx.getGasLimit());
-                } else {
-                    targetContractAddress = tx.getTo();
-                    executeSmartContract(tx.getInput(), tx.getFrom(), tx.getTo(), tx.getValue(), tx.getGasLimit());
-                }
-
                 accounts.put(tx.getFrom(),
-                        new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)),
+                    new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + effectiveGasFee)),
                                 getAccountNonce(tx.getFrom())));
 
                 if (tx.getValue() > 0) {
@@ -186,11 +201,10 @@ public class Blockchain {
                 }
             }
 
-            if (accounts.containsKey(tx.getFrom()) && !genesis) {
-                accounts.get(tx.getFrom()).incrementNonce();
-            } else {
+            if (!accounts.containsKey(tx.getFrom())) {
                 throw new IllegalStateException("Account not found: " + tx.getFrom());
             }
+            accounts.get(tx.getFrom()).incrementNonce();
 
             System.out.println("Transaction executed: " + tx.getFrom() + " -> " + tx.getTo() +
                     " : " + tx.getValue());
@@ -203,6 +217,10 @@ public class Blockchain {
 
     // Validate transaction by state rules: nonce, balance, gas
     public boolean isTransactionValidByState(Transaction tx) {
+        return isTransactionValidByState(tx, false);
+    }
+
+    private boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
         try {
             long expectedNonce = accounts.containsKey(tx.getFrom()) ? accounts.get(tx.getFrom()).getNonce() : 0L;
             if (tx.getNonce() != expectedNonce) {
@@ -212,8 +230,7 @@ public class Blockchain {
             }
 
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
-            long gasUsed = GasMechanism.calculateGasCost(tx.getInput());
-            long gasFee = tx.calculateTransactionFee(gasUsed);
+            long maxPossibleFee = tx.calculateTransactionFee(tx.getGasLimit());
 
             if (tx.getGasLimit() <= 0 || tx.getGasPrice() <= 0) {
                 return false;
@@ -223,9 +240,9 @@ public class Blockchain {
                 return false;
             }
 
-            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + gasFee)) < 0) {
+            if (!genesisBootstrap && senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + maxPossibleFee)) < 0) {
                 System.err.println("Insufficient balance for " + tx.getFrom() + ": have " + senderBalance +
-                        ", need " + (tx.getValue() + gasFee));
+                        ", need " + (tx.getValue() + maxPossibleFee));
                 return false;
             }
 
@@ -246,7 +263,7 @@ public class Blockchain {
         }
     }
 
-    private String deploySmartContract(String initCode, String senderAddress, long value, long gasLimit) {
+    private DeploymentResult deploySmartContract(String initCode, String senderAddress, long value, long gasLimit) {
         Address sender = toEvmAddress(senderAddress);
         Address contractAddress = Address.contractAddress(sender, getAccountNonce(senderAddress));
 
@@ -257,6 +274,7 @@ public class Blockchain {
                 normalizedInitCode = normalizeHex(loadIstCoinInitCode());
             }
 
+            GasUsageTracer tracer = new GasUsageTracer();
             EVMExecutor.evm(EvmSpecVersion.CANCUN)
                 .messageFrameType(MessageFrame.Type.CONTRACT_CREATION)
                 .sender(sender)
@@ -266,6 +284,7 @@ public class Blockchain {
                 .callData(Bytes.EMPTY)
                 .ethValue(Wei.of(value))
                 .gas(gasLimit)
+                .tracer(tracer)
                 .worldUpdater(evmWorld.updater())
                 .commitWorldState(true)
                 .execute();
@@ -275,6 +294,7 @@ public class Blockchain {
             if (contractAccount == null || contractAccount.getCode().isEmpty()) {
                 // Try once with the full compiled ISTCoin init code if the provided tx init code was not enough.
                 String fullInitCode = normalizeHex(loadIstCoinInitCode());
+                tracer = new GasUsageTracer();
                 EVMExecutor.evm(EvmSpecVersion.CANCUN)
                     .messageFrameType(MessageFrame.Type.CONTRACT_CREATION)
                     .sender(sender)
@@ -284,6 +304,7 @@ public class Blockchain {
                     .callData(Bytes.EMPTY)
                     .ethValue(Wei.of(value))
                     .gas(gasLimit)
+                    .tracer(tracer)
                     .worldUpdater(evmWorld.updater())
                     .commitWorldState(true)
                     .execute();
@@ -306,13 +327,13 @@ public class Blockchain {
 
             deployedContracts.putIfAbsent("ISTCoin", contractAddress.toHexString());
             System.out.println("[EVMExecutor] Contract deployed at " + contractAddress.toHexString());
-            return contractAddress.toHexString();
+            return new DeploymentResult(contractAddress.toHexString(), tracer.gasUsed(gasLimit));
         } catch (Exception e) {
             throw new IllegalStateException("Contract deployment failed: " + e.getMessage(), e);
         }
     }
 
-    private void executeSmartContract(String callData, String senderAddress, String contractAddress, long value,
+    private long executeSmartContract(String callData, String senderAddress, String contractAddress, long value,
                                       long gasLimit) {
         Address sender = toEvmAddress(senderAddress);
         Address contract = toEvmAddress(contractAddress);
@@ -323,6 +344,7 @@ public class Blockchain {
         }
 
         try {
+            GasUsageTracer tracer = new GasUsageTracer();
             EVMExecutor.evm(EvmSpecVersion.CANCUN)
                 .messageFrameType(MessageFrame.Type.MESSAGE_CALL)
                 .sender(sender)
@@ -332,13 +354,47 @@ public class Blockchain {
                 .callData(Bytes.fromHexString(normalizeHex(callData)))
                 .ethValue(Wei.of(value))
                 .gas(gasLimit)
+                .tracer(tracer)
                 .worldUpdater(evmWorld.updater())
                 .commitWorldState(true)
                 .execute();
 
             System.out.println("[EVMExecutor] Contract call executed successfully for " + contractAddress);
+            return tracer.gasUsed(gasLimit);
         } catch (Exception e) {
             throw new IllegalStateException("Contract execution failed: " + e.getMessage(), e);
+        }
+    }
+
+    private record DeploymentResult(String contractAddress, long gasUsed) {}
+
+    private static final class GasUsageTracer implements OperationTracer {
+        private long initialGas = -1L;
+        private long finalGas = -1L;
+
+        @Override
+        public void traceContextEnter(MessageFrame frame) {
+            if (isTopLevelFrame(frame)) {
+                initialGas = frame.getRemainingGas();
+            }
+        }
+
+        @Override
+        public void traceContextExit(MessageFrame frame) {
+            if (isTopLevelFrame(frame)) {
+                finalGas = frame.getRemainingGas();
+            }
+        }
+
+        long gasUsed(long fallbackGasLimit) {
+            if (initialGas >= 0L && finalGas >= 0L && finalGas <= initialGas) {
+                return initialGas - finalGas;
+            }
+            return fallbackGasLimit;
+        }
+
+        private boolean isTopLevelFrame(MessageFrame frame) {
+            return frame.getDepth() == 0 || frame.getMessageStackSize() <= 1;
         }
     }
 
@@ -432,7 +488,7 @@ public class Blockchain {
 
             // Materialize the initial world-state by executing genesis transactions.
             for (Transaction tx : genesis.getTransactions()) {
-                if (!isTransactionValidByState(tx)) {
+                if (!isTransactionValidByState(tx, true)) {
                     throw new IllegalStateException("Invalid transaction in genesis: " + tx);
                 }
                 if (!executeTransaction(tx, true)) {

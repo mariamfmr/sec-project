@@ -189,7 +189,11 @@ class AuthenticatedPerfectLinkTest {
             serverSock.setSoTimeout(5000);
             int serverPort = serverSock.getLocalPort();
 
-            Membership.register("replica1", "localhost", serverPort);
+            String selfAddress = Membership.getAddress("replica1");
+            if (selfAddress == null) {
+                selfAddress = "0xreplica1";
+            }
+            Membership.register("replica1", "localhost", serverPort, selfAddress);
 
             PrivateKey sk1 = Membership.getPrivateKey("replica1");
             PrivateKey sk2 = Membership.getPrivateKey("replica2");

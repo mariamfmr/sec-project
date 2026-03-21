@@ -55,7 +55,7 @@ class BlockchainGenesisStateTest {
         assertNotNull(contractAddress, "Contract address should be available for post-genesis call");
 
         ContractTransaction callTx = ContractTransaction.fromGenesis(
-            "0xA1", contractAddress, 0L, 500_000L, 1L, "06fdde03", 1L
+            "0xA1", contractAddress, 0L, 21_000L, 1L, "06fdde03", 1L
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
@@ -76,6 +76,46 @@ class BlockchainGenesisStateTest {
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx));
+    }
+
+    @Test
+    void stateValidation_rejectsWhenMaxGasExposureExceedsBalance() {
+        Blockchain blockchain = new Blockchain();
+
+        // 0xB1 starts with 1000 DepCoin in genesis.
+        ExternalTransaction tx = ExternalTransaction.fromGenesis(
+            "0xB1", "0xA1", 0L, 2_000L, 1L, BigInteger.ZERO, 0L
+        );
+
+        assertFalse(blockchain.isTransactionValidByState(tx),
+            "Validation should reject tx when value + max possible fee exceeds sender balance");
+    }
+
+    @Test
+    void contractCall_chargesMeasuredGasWithinExpectedBounds() {
+        Blockchain blockchain = new Blockchain();
+
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+        assertNotNull(contractAddress, "Contract should be deployed during genesis");
+
+        BigInteger before = blockchain.getAccountBalance("0xA1");
+
+        long gasLimit = 90_000L;
+        long gasPrice = 1L;
+        ContractTransaction tx = ContractTransaction.fromGenesis(
+            "0xA1", contractAddress, 0L, gasLimit, gasPrice, "06fdde03", 1L
+        );
+
+        Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
+        Block committed = new Block(1L, "block-1-gas-check", prev.getHash(), java.util.List.of(tx));
+        assertDoesNotThrow(() -> blockchain.applyCommittedBlock(committed));
+
+        BigInteger after = blockchain.getAccountBalance("0xA1");
+        long chargedFee = before.subtract(after).longValueExact();
+
+        assertTrue(chargedFee > 0L, "Successful contract call should charge non-zero gas fee");
+        assertTrue(chargedFee < gasLimit * gasPrice,
+            "Successful call should use measured gas below full gas limit exposure");
     }
 
     @Test

@@ -47,7 +47,11 @@ class HotStuffIntegrationTest {
         int base = NEXT_PORT_BASE.addAndGet(10);
         ports = new int[] {base, base + 1, base + 2, base + 3};
         for (int i = 0; i < IDS.length; i++) {
-            Membership.register(IDS[i], "localhost", ports[i]);
+            String selfAddress = Membership.getAddress(IDS[i]);
+            if (selfAddress == null) {
+                selfAddress = "0x" + IDS[i];
+            }
+            Membership.register(IDS[i], "localhost", ports[i], selfAddress);
         }
     }
 
