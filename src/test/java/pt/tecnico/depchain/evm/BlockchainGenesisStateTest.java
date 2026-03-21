@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigInteger;
 import java.nio.file.Path;
+import org.hyperledger.besu.datatypes.Address;
 import org.junit.jupiter.api.Test;
 
 class BlockchainGenesisStateTest {
@@ -32,6 +33,38 @@ class BlockchainGenesisStateTest {
 
         // Genesis contract deployment tx is executed at startup and increments sender nonce.
         assertEquals(1L, blockchain.getAccountNonce("0xA1"));
+    }
+
+    @Test
+    void blockchainInitializesAndStoresIstCoinDeploymentAddress() {
+        Blockchain blockchain = new Blockchain();
+
+        String deployedAddress = blockchain.getDeployedContractAddress("ISTCoin");
+        assertNotNull(deployedAddress, "Expected ISTCoin deployment address to be available after genesis init");
+
+        Address expected = Address.contractAddress(Address.fromHexString("0x00000000000000000000000000000000000000a1"), 0L);
+        assertEquals(expected.toHexString(), deployedAddress,
+                "ISTCoin deployment address should match sender=0xA1 and nonce=0 derivation");
+    }
+
+    @Test
+    void applyCommittedBlock_contractCallAfterGenesis_succeedsAndIncrementsSenderNonce() {
+        Blockchain blockchain = new Blockchain();
+
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+        assertNotNull(contractAddress, "Contract address should be available for post-genesis call");
+
+        ContractTransaction callTx = ContractTransaction.fromGenesis(
+            "0xA1", contractAddress, 0L, 500_000L, 1L, "06fdde03", 1L
+        );
+
+        Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
+        Block committed = new Block(1L, "block-1-contract-call", prev.getHash(), java.util.List.of(callTx));
+
+        assertDoesNotThrow(() -> blockchain.applyCommittedBlock(committed),
+                "Contract call block should execute successfully after genesis deployment");
+        assertEquals(2L, blockchain.getAccountNonce("0xA1"),
+                "Sender nonce should increment after successful contract call transaction");
     }
 
     @Test
