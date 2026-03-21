@@ -4,12 +4,18 @@ import java.math.BigInteger;
 
 public  class Account {
 
+    private String address;
     private BigInteger balance;
     private long nonce;
 
-    public Account(BigInteger balance, long nonce) {
+    public Account(String address, BigInteger balance, long nonce) {
+        this.address = address;
         this.balance = balance;
         this.nonce = nonce;
+    }
+
+    public String getAddress() {
+        return this.address;
     }
 
     public BigInteger getBalance() {

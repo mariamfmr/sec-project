@@ -50,7 +50,7 @@ public class GenesisBlock extends Block {
             JsonObject accountJson = entry.getValue().getAsJsonObject();
             BigInteger balance = new BigInteger(accountJson.get("balance").getAsString());
             long nonce = accountJson.has("nonce") ? accountJson.get("nonce").getAsLong() : 0L;
-            state.put(address, new Account(balance, nonce));
+            state.put(address, new Account(address, balance, nonce));
         }
 
         List<Transaction> transactions = new ArrayList<>();
@@ -70,10 +70,12 @@ public class GenesisBlock extends Block {
 
             if (input != null && !input.isEmpty()) {
                 transactions.add(ContractTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, input, nonce));
+                System.out.println("Loaded contract transaction from genesis: " + from + " -> " + to + " | value: " + value + " | input: " + input);
             } else {
                 transactions.add(
                     ExternalTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, BigInteger.valueOf(value), nonce)
                 );
+                System.out.println("Loaded external transaction from genesis: " + from + " -> " + to + " | value: " + value);
             }
         }
 

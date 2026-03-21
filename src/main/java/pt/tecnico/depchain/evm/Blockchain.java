@@ -12,6 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 
+import org.hyperledger.besu.evm.EvmSpecVersion;
+import org.hyperledger.besu.evm.fluent.EVMExecutor;
+import org.hyperledger.besu.datatypes.Address;
+import org.hyperledger.besu.evm.fluent.SimpleWorld;
+import org.apache.tuweni.bytes.Bytes;
+
 public class Blockchain {
 
     // In-memory blockchain representation
@@ -26,6 +32,7 @@ public class Blockchain {
 
     private static final Path GENESIS_PATH = Path.of("src/main/resources/evm/genesis.json");
     private static final Path BLOCK_PERSISTENCE_DIR = Path.of("target/depchain-blocks");
+    private static final Path IST_COIN_BYTECODE_PATH = Path.of("src/main/java/pt/tecnico/depchain/evm/build/ISTCoin.bin");
     
     // Gson instance for JSON serialization/deserialization
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -51,9 +58,13 @@ public class Blockchain {
         return balance;
     }
 
+    private String loadISTCoinBytecode() throws IOException {
+        return Files.readString(IST_COIN_BYTECODE_PATH).trim();
+    }
+
     // Set initial balance for an account 
     public void setDepCoinBalance(String address, BigInteger initialBalance) {
-        accounts.put(address, new Account(initialBalance, 0L));
+        accounts.put(address, new Account(address, initialBalance, 0L));
     }
 
     // Initialize the blockchain with a genesis block that sets up initial account balances and nonces.
@@ -126,20 +137,20 @@ public class Blockchain {
             }
 
             // Execute transaction
-            if (tx.getInput() == null || tx.getInput().isEmpty()) {
+            if (tx.getInput() == "") {
                 // Native cryptocurrency transfer
                 if (tx.getTo() == null || tx.getTo().isEmpty()) {
                     throw new IllegalArgumentException("Recipient address is required for external transfer");
                 }
                 BigInteger recipientBalance = getDepCoinBalance(tx.getTo());
-                accounts.put(tx.getFrom(), new Account(senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)),
+                accounts.put(tx.getFrom(), new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)),
                         getAccountNonce(tx.getFrom())));
-                accounts.put(tx.getTo(), new Account(recipientBalance.add(BigInteger.valueOf(tx.getValue())),
+                accounts.put(tx.getTo(), new Account(tx.getTo(), recipientBalance.add(BigInteger.valueOf(tx.getValue())),
                         getAccountNonce(tx.getTo())));
             } else {
                 // Smart contract execution
                 executeSmartContract(tx.getInput(), tx.getFrom());
-                accounts.put(tx.getFrom(), new Account(senderBalance.subtract(BigInteger.valueOf(gasFee)),
+                accounts.put(tx.getFrom(), new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(gasFee)),
                         getAccountNonce(tx.getFrom())));
             }
 
@@ -204,9 +215,30 @@ public class Blockchain {
     }
 
     private void executeSmartContract(String input, String senderAddress) {
-        // Use the EVM to execute the smart contract function
-        System.out.println("Executing smart contract with input: " + input + " from sender=" + senderAddress);
-        // Implementation depends on the EVM setup
+        try {
+            System.out.println("Executing smart contract with input: " + input + " from sender=" + senderAddress);
+
+            // Create an EVM executor
+            var executor = EVMExecutor.evm(EvmSpecVersion.CANCUN);
+
+            // Set up the sender, receiver, and world state
+            Address sender = Address.fromHexString(senderAddress);
+            Address contractAddress = Address.contractAddress(sender, getAccountNonce(senderAddress));
+            SimpleWorld world = new SimpleWorld(); // Local variable for world state
+
+            executor.code(Bytes.fromHexString(input)); // Set the contract bytecode
+            executor.sender(sender);
+            executor.receiver(contractAddress);
+            executor.worldUpdater(world.updater());
+            executor.commitWorldState();
+
+            // Execute the contract
+            executor.execute();
+
+            System.out.println("[EVMExecutor] Smart contract executed successfully.");
+        } catch (Exception e) {
+            System.err.println("[EVMExecutor] Error during smart contract execution: " + e.getMessage());
+        }
     }
 
     private void initializeGenesisBlock() {
@@ -217,7 +249,11 @@ public class Blockchain {
             }
 
             GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
+            String istCoinBytecode = loadISTCoinBytecode();
+
             accounts.putAll(genesis.getState());
+
+            // Deploy those accounts as EOA's on the blockchain
 
             // Materialize the initial world-state by executing genesis transactions.
             for (Transaction tx : genesis.getTransactions()) {
