@@ -8,7 +8,9 @@ class EVMTests {
 
     @Test
     void testCalculateTransactionFee() {
-        Transaction tx = new Transaction("0xFrom", "0xTo", 100, 21000, 10, null);
+        Transaction tx = ExternalTransaction.fromGenesis(
+            "0xFrom", "0xTo", 100, 21000, 10, java.math.BigInteger.valueOf(100), 0
+        );
 
         long gasUsed = 15000;
         long fee = tx.calculateTransactionFee(gasUsed);
@@ -19,7 +21,9 @@ class EVMTests {
     // Test when gas used exceeds gas limit
     @Test
     void testCalculateTransactionFeeWithGasLimit() {
-        Transaction tx = new Transaction("0xFrom", "0xTo", 100, 21000, 10, null);
+        Transaction tx = ExternalTransaction.fromGenesis(
+            "0xFrom", "0xTo", 100, 21000, 10, java.math.BigInteger.valueOf(100), 0
+        );
 
         long gasUsed = 25000; // Exceeds gas limit
         long fee = tx.calculateTransactionFee(gasUsed);

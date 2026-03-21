@@ -1,11 +1,16 @@
 package pt.tecnico.depchain.evm;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -25,12 +30,54 @@ public class GenesisBlock extends Block {
         String content = Files.readString(filePath);
         Gson gson = new Gson();
 
-        // Deserialize directly into GenesisBlock
-        GenesisBlock block = gson.fromJson(content, GenesisBlock.class);
-
-        if (block == null) {
+        JsonObject root = gson.fromJson(content, JsonObject.class);
+        if (root == null) {
             throw new IOException("Invalid genesis file: empty or malformed JSON");
         }
+
+        String hash = root.has("block_hash") ? root.get("block_hash").getAsString() : "0xgenesis";
+        String previousHash =
+            root.has("previous_block_hash") && !root.get("previous_block_hash").isJsonNull()
+                ? root.get("previous_block_hash").getAsString()
+                : "0";
+
+        Map<String, Account> state = new HashMap<>();
+        JsonObject stateJson = root.has("state") && root.get("state").isJsonObject()
+            ? root.getAsJsonObject("state")
+            : new JsonObject();
+        for (Map.Entry<String, JsonElement> entry : stateJson.entrySet()) {
+            String address = entry.getKey();
+            JsonObject accountJson = entry.getValue().getAsJsonObject();
+            BigInteger balance = new BigInteger(accountJson.get("balance").getAsString());
+            long nonce = accountJson.has("nonce") ? accountJson.get("nonce").getAsLong() : 0L;
+            state.put(address, new Account(balance, nonce));
+        }
+
+        List<Transaction> transactions = new ArrayList<>();
+        JsonArray txsJson = root.has("transactions") && root.get("transactions").isJsonArray()
+            ? root.getAsJsonArray("transactions")
+            : new JsonArray();
+
+        for (JsonElement txElement : txsJson) {
+            JsonObject tx = txElement.getAsJsonObject();
+            String from = tx.has("from") && !tx.get("from").isJsonNull() ? tx.get("from").getAsString() : null;
+            String to = tx.has("to") && !tx.get("to").isJsonNull() ? tx.get("to").getAsString() : null;
+            long value = tx.has("value") ? tx.get("value").getAsLong() : 0L;
+            long gasLimit = tx.has("gas_limit") ? tx.get("gas_limit").getAsLong() : 21_000L;
+            long gasPrice = tx.has("gas_price") ? tx.get("gas_price").getAsLong() : 1L;
+            long nonce = tx.has("nonce") ? tx.get("nonce").getAsLong() : 0L;
+            String input = tx.has("input") && !tx.get("input").isJsonNull() ? tx.get("input").getAsString() : "";
+
+            if (input != null && !input.isEmpty()) {
+                transactions.add(ContractTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, input, nonce));
+            } else {
+                transactions.add(
+                    ExternalTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, BigInteger.valueOf(value), nonce)
+                );
+            }
+        }
+
+        GenesisBlock block = new GenesisBlock(0L, hash, previousHash, transactions, state);
 
         return block;
     }

@@ -90,7 +90,9 @@ public class Blockchain {
 
         // Execute all transactions (now guaranteed to be valid)
         for (Transaction tx : committedBlock.getTransactions()) {
-            executeTransaction(tx);
+            if (!executeTransaction(tx)) {
+                throw new IllegalStateException("Failed to execute transaction in committed block: " + tx);
+            }
         }
 
         chain.add(committedBlock);
@@ -126,6 +128,9 @@ public class Blockchain {
             // Execute transaction
             if (tx.getInput() == null || tx.getInput().isEmpty()) {
                 // Native cryptocurrency transfer
+                if (tx.getTo() == null || tx.getTo().isEmpty()) {
+                    throw new IllegalArgumentException("Recipient address is required for external transfer");
+                }
                 BigInteger recipientBalance = getDepCoinBalance(tx.getTo());
                 accounts.put(tx.getFrom(), new Account(senderBalance.subtract(BigInteger.valueOf(tx.getValue() + gasFee)),
                         getAccountNonce(tx.getFrom())));
@@ -186,6 +191,11 @@ public class Blockchain {
                 return false;
             }
 
+            if ((tx.getInput() == null || tx.getInput().isEmpty()) && !accounts.containsKey(tx.getTo())) {
+                System.err.println("Recipient account not found: " + tx.getTo());
+                return false;
+            }
+
             return true;
         } catch (Exception e) {
             System.err.println("Validation error: " + e.getMessage());
@@ -208,6 +218,16 @@ public class Blockchain {
 
             GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
             accounts.putAll(genesis.getState());
+
+            // Materialize the initial world-state by executing genesis transactions.
+            for (Transaction tx : genesis.getTransactions()) {
+                if (!isTransactionValidByState(tx)) {
+                    throw new IllegalStateException("Invalid transaction in genesis: " + tx);
+                }
+                if (!executeTransaction(tx)) {
+                    throw new IllegalStateException("Failed executing genesis transaction: " + tx);
+                }
+            }
 
             chain.add(genesis);
             previousHash = genesis.getHash();

@@ -16,6 +16,16 @@ public class ContractTransaction extends Transaction {
         return transaction;
     }
 
+    public static ContractTransaction fromGenesis(String from,
+                                                  String to,
+                                                  long value,
+                                                  long gasLimit,
+                                                  long gasPrice,
+                                                  String callData,
+                                                  long nonce) {
+        return new ContractTransaction(from, to, value, gasLimit, gasPrice, callData, nonce);
+    }
+
     public String getCallData() {
         return callData;
     }

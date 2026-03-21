@@ -1,0 +1,61 @@
+package pt.tecnico.depchain.evm;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.math.BigInteger;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class BlockchainGenesisStateTest {
+
+    private static final Path GENESIS_PATH = Path.of("src/main/resources/evm/genesis.json");
+
+    @Test
+    void genesisJson_loadsStateAndContractDeploymentTx() throws Exception {
+        GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
+
+        assertNotNull(genesis);
+        assertEquals(1, genesis.getTransactions().size(), "Expected one genesis transaction");
+        assertTrue(
+            genesis.getTransactions().get(0) instanceof ContractTransaction,
+            "Genesis deployment transaction should be parsed as ContractTransaction"
+        );
+        assertTrue(genesis.getState().containsKey("0xA1"));
+        assertEquals(BigInteger.valueOf(100000), genesis.getState().get("0xA1").getBalance());
+    }
+
+    @Test
+    void blockchainInitializesFromGenesisAndAppliesGenesisTransactions() {
+        Blockchain blockchain = new Blockchain();
+
+        assertFalse(blockchain.getChain().isEmpty(), "Genesis block should be present in chain");
+
+        // Genesis contract deployment tx is executed at startup and increments sender nonce.
+        assertEquals(1L, blockchain.getAccountNonce("0xA1"));
+    }
+
+    @Test
+    void unknownSenderNotInGenesis_isRejectedByStateValidation() {
+        Blockchain blockchain = new Blockchain();
+
+        ExternalTransaction tx = ExternalTransaction.fromGenesis(
+            "client1", "0xB1", 1000L, 21_000L, 1L, BigInteger.valueOf(1000L), 0L
+        );
+
+        assertFalse(blockchain.isTransactionValidByState(tx));
+    }
+
+    @Test
+    void applyCommittedBlock_transferToUnknownRecipient_throws() {
+        Blockchain blockchain = new Blockchain();
+
+        ExternalTransaction tx = ExternalTransaction.fromGenesis(
+            "0xA1", "0xNEW", 1000L, 21_000L, 1L, BigInteger.valueOf(1000L), 1L
+        );
+
+        Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
+        Block committed = new Block(1L, "block-1-hash", prev.getHash(), java.util.List.of(tx));
+
+        assertThrows(IllegalStateException.class, () -> blockchain.applyCommittedBlock(committed));
+    }
+}

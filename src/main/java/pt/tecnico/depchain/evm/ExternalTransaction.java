@@ -17,6 +17,16 @@ public class ExternalTransaction extends Transaction {
         return transaction;
     }
 
+    public static ExternalTransaction fromGenesis(String from,
+                                                  String to,
+                                                  long value,
+                                                  long gasLimit,
+                                                  long gasPrice,
+                                                  BigInteger amount,
+                                                  long nonce) {
+        return new ExternalTransaction(from, to, value, gasLimit, gasPrice, nonce, amount);
+    }
+
     @Override
     public String getInput() {
         return ""; // External transactions do not have input data
