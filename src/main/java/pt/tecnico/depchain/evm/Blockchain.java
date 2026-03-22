@@ -138,7 +138,7 @@ public class Blockchain {
         // Validate all transactions before executing any
         // This ensures all replicas either accept or reject the block together
         for (Transaction tx : committedBlock.getTransactions()) {
-            if (!isTransactionValidByState(tx)) {
+            if (!isTransactionValidByState(tx, false)) {
                 throw new IllegalStateException("Invalid transaction in block: " + tx.getFrom() + " -> " +
                         tx.getTo() + " : " + tx.getValue());
             }
@@ -172,7 +172,7 @@ public class Blockchain {
         try {
             MutableAccount senderAccount = requireAccount(tx.getFrom());
             long senderNonceBeforeExecution = senderAccount.getNonce();
-            senderAccount.setNonce(senderNonceBeforeExecution + 1);
+            if (!genesis) { senderAccount.setNonce(senderNonceBeforeExecution + 1); };
 
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
             long maxPossibleFee = tx.maxFee();
@@ -241,12 +241,7 @@ public class Blockchain {
         }
     }
 
-    // Validate transaction by state rules: nonce, balance, gas
-    public boolean isTransactionValidByState(Transaction tx) {
-        return isTransactionValidByState(tx, false);
-    }
-
-    private boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
+    public boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
         try {
             if (!genesisBootstrap) {
                 PublicKey senderPublicKey = Membership.getPublicKey(tx.getFrom());

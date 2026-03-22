@@ -6,6 +6,7 @@ import java.security.KeyPair;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Scanner;
 import pt.tecnico.depchain.evm.ContractTransaction;
 import pt.tecnico.depchain.evm.ExternalTransaction;
 import pt.tecnico.depchain.evm.Transaction;
@@ -15,7 +16,6 @@ public class BlockchainClient implements Closeable {
     private final String selfAddress;
     private final KeyPair keyPair;
     private final DepChainClient depChainClient;
-    private final long gasLimit = 21000;
     private final long gasPrice = 10;
 
     private final Map<String, Long> nonceTracker = new HashMap<>();
@@ -33,10 +33,28 @@ public class BlockchainClient implements Closeable {
         return currentNonce;
     }
 
+    private long getUserGasLimit() {
+        Scanner scanner = new Scanner(System.in);
+        System.out.print("Enter gas limit for the transaction: ");
+        while (true) {
+            try {
+                long gasLimit = Long.parseLong(scanner.nextLine());
+                if (gasLimit > 0) {
+                    return gasLimit;
+                } else {
+                    System.out.print("Gas limit must be greater than 0. Try again: ");
+                }
+            } catch (NumberFormatException e) {
+                System.out.print("Invalid input. Enter a valid gas limit: ");
+            }
+        }
+    }
+
     // ------------------------------- EXTERNAL TRANSACTIONS -------------------------------
     public void executeExternal(String receiver, BigInteger amount) {
         try {
             long nonce = getNextNonce(selfAddress);
+            long gasLimit = getUserGasLimit();
             ExternalTransaction transaction = ExternalTransaction.create(
                 selfAddress, receiver, 0L, gasLimit, gasPrice, amount, nonce, keyPair
             );
@@ -78,6 +96,7 @@ public class BlockchainClient implements Closeable {
     public void transfer(String contractAddress, String receiver, BigInteger amount) {
         String paddedReceiver = padHexStringTo256Bit(receiver);
         String paddedAmount = padHexStringTo256Bit(amount.toString(16));
+        long gasLimit = getUserGasLimit();
         executeContractFunction(contractAddress, "a9059cbb", List.of(paddedReceiver, paddedAmount));
     }
 
@@ -105,6 +124,7 @@ public class BlockchainClient implements Closeable {
     private String callContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
             long nonce = getNextNonce(selfAddress);
+            long gasLimit = getUserGasLimit();
             String encodedArgs = encodeArguments(funcSelector, args);
             ContractTransaction transaction = ContractTransaction.create(
                 selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair
@@ -124,6 +144,7 @@ public class BlockchainClient implements Closeable {
     private void executeContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
             long nonce = getNextNonce(selfAddress);
+            long gasLimit = getUserGasLimit();
             String encodedArgs = encodeArguments(funcSelector, args);
             ContractTransaction transaction = ContractTransaction.create(
                 selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair

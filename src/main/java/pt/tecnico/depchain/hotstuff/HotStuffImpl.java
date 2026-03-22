@@ -1286,7 +1286,7 @@ public class HotStuffImpl {
                 continue;
             }
 
-            if (blockchain.isTransactionValidByState(tx)) {
+            if (blockchain.isTransactionValidByState(tx, false)) {
                 selected.add(tx);
                 selectedGasLimit += txGasLimit;
                 expectedNonces.put(tx.getFrom(), expectedNonce + 1);
@@ -1353,6 +1353,7 @@ public class HotStuffImpl {
 
     private boolean isLeaderProposalValid(Block block) {
         if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
+            System.out.println("[REPLICA" + id + "] Block is empty");
             return false;
         }
 
@@ -1362,7 +1363,7 @@ public class HotStuffImpl {
         for (Transaction candidate : block.getTransactions()) {
 
             // This is replicated identically on all nodes
-            if (!blockchain.isTransactionValidByState(candidate)) {
+            if (!blockchain.isTransactionValidByState(candidate, false)) {
                 System.err.println("[REPLICA" + id + "] Leader proposed invalid transaction: " + candidate.getFrom());
                 return false;
             }
