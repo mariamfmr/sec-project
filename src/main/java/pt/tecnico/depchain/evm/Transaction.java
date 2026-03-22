@@ -15,6 +15,10 @@ public abstract class Transaction implements Serializable {
     private final long nonce;    // prevent replay attacks
     private byte[] signature;
 
+    public static String RETURN = "RETURN";
+    public static String REVERT = "REVERT"; // When revert state changes and returns an error message.
+
+
     public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce) {
         this.from = from;
         this.to = to;

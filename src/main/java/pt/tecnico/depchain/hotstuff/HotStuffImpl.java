@@ -26,6 +26,7 @@ import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import pt.tecnico.depchain.evm.Block;
 import pt.tecnico.depchain.evm.Blockchain;
 import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.evm.TxResult;
 import pt.tecnico.depchain.evm.ContractTransaction;
 import pt.tecnico.depchain.evm.ExternalTransaction;
 import pt.tecnico.depchain.membership.Membership;
@@ -127,7 +128,7 @@ public class HotStuffImpl {
         this.clientPorts = Membership.getClientMembersPorts();
         this.n = members.size();
         this.f = (n - 1) / 3;
-        this.blockchain = new Blockchain();
+        this.blockchain = new Blockchain(id);
 
         // Send NEW_VIEW for view 0
         initViewZero();
@@ -559,13 +560,15 @@ public class HotStuffImpl {
         String committed = msg.getJustification().getNode().getCommand();
         System.out.println("[" + id + "] Committed command: " + committed);
         JsonObject committedPayload = decodeBlockCommand(committed);
+        List<TxResult> results = new ArrayList<>();
         if (committedPayload != null) {
             Block block = extractBlock(committedPayload);
             if (block == null) {
                 System.err.println("[" + id + "] Invalid committed block payload");
                 return;
             }
-            blockchain.applyCommittedBlock(block);
+            
+            results = blockchain.applyCommittedBlock(block);
             
             // Remove committed transactions from local mempool
             mempool.remove(block.getTransactions());
@@ -577,14 +580,14 @@ public class HotStuffImpl {
                     String clientId = ack.has("clientId") ? ack.get("clientId").getAsString() : null;
                     String requestId = ack.has("requestId") ? ack.get("requestId").getAsString() : null;
                     if (clientId != null && requestId != null) {
-                        sendClientReply(clientId, requestId, true);
+                        sendClientReply(clientId, requestId, results);
                     }
                 }
             }
         } else {
             ClientCommand d = ClientCommand.decodeClientCommand(committed);
             if (d != null) {
-                sendClientReply(d.getClientId(), d.getRequestId(), true);
+                sendClientReply(d.getClientId(), d.getRequestId(), results);
             }
         }
         System.out.println("[" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
@@ -1105,13 +1108,15 @@ public class HotStuffImpl {
     }
 
     // Notifies client about the execution of their request
-    private void sendClientReply(String clientId, String requestId, boolean executed) {
+    private void sendClientReply(String clientId, String requestId, List<TxResult> results) {
         try {
-            System.out.println("Notifying client " + clientId + " about execution of request " + requestId);
-            ClientReply rep = new ClientReply(id, requestId, executed, curRound.get());
-            byte[] sig = CryptoUtils.sign(rep.signingBytes(), privKey);
-            rep.setSignature(sig);
-            sendToClient(clientId, CryptoUtils.serializeObject(rep), 500);
+            for (TxResult res : results) {
+                System.out.println("Notifying client " + clientId + " about execution of request " + requestId);
+                ClientReply rep = new ClientReply(id, requestId, curRound.get(), res);
+                byte[] sig = CryptoUtils.sign(rep.signingBytes(), privKey);
+                rep.setSignature(sig);
+                sendToClient(clientId, CryptoUtils.serializeObject(rep), 500);
+            }
         } catch (Exception e) {
             System.err.println("[REPLICA" + id + "] Failed sending client reply: " + e.getMessage());
         }
