@@ -138,6 +138,15 @@ public final class Membership {
 
     public static String getAddress(String id) { return ADDRESSMAP.get(id); }
 
+    public static String getClientIdFromAddress(String address) {
+        for (Map.Entry<String, String> entry : ADDRESSMAP.entrySet()) {
+            if (entry.getValue().equals(address)) {
+                return entry.getKey(); 
+            }
+        }
+        return null;
+    }
+
     // Builds and stores symmetric DH MAC keys for all known peers using ECDH
     public static void buildDHMacKeys(String myId, PrivateKey myPrivKey) throws Exception {
         System.out.println("Building DH MAC keys for " + myId);

@@ -244,7 +244,12 @@ public class Blockchain {
     public boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
         try {
             if (!genesisBootstrap) {
-                PublicKey senderPublicKey = Membership.getPublicKey(tx.getFrom());
+                String clientId = Membership.getClientIdFromAddress(tx.getFrom());
+                if (clientId == null) {
+                    System.err.println("Unknown client address: " + tx.getFrom());
+                    return false;
+                }
+                PublicKey senderPublicKey = Membership.getPublicKey(clientId); // 0xA1 em vez de client1
                 if (senderPublicKey == null || !tx.verifySignature(senderPublicKey)) {
                     System.err.println("Invalid signature for transaction sender: " + tx.getFrom());
                     return false;
