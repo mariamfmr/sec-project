@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,6 +27,7 @@ import org.hyperledger.besu.evm.fluent.SimpleWorld;
 import org.hyperledger.besu.evm.frame.MessageFrame;
 import org.hyperledger.besu.evm.tracing.OperationTracer;
 import org.hyperledger.besu.evm.worldstate.WorldUpdater;
+import pt.tecnico.depchain.membership.Membership;
 
 public class Blockchain {
 
@@ -173,7 +175,7 @@ public class Blockchain {
             senderAccount.setNonce(senderNonceBeforeExecution + 1);
 
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
-            long maxPossibleFee = tx.calculateTransactionFee(tx.getGasLimit());
+            long maxPossibleFee = tx.maxFee();
             long upfrontGasCharge = genesis ? 0L : maxPossibleFee;
 
             if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + upfrontGasCharge)) < 0) {
@@ -201,7 +203,7 @@ public class Blockchain {
                 gasUsed = executeSmartContract(tx.getInput(), tx.getFrom(), tx.getTo(), tx.getValue(), tx.getGasLimit());
             }
 
-            long gasFee = tx.calculateTransactionFee(gasUsed);
+            long gasFee = tx.actualFee(gasUsed);
             if (!genesis && gasFee > maxPossibleFee) {
                 throw new IllegalStateException("Measured gas exceeds gas limit accounting");
             }
@@ -246,6 +248,14 @@ public class Blockchain {
 
     private boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
         try {
+            if (!genesisBootstrap) {
+                PublicKey senderPublicKey = Membership.getPublicKey(tx.getFrom());
+                if (senderPublicKey == null || !tx.verifySignature(senderPublicKey)) {
+                    System.err.println("Invalid signature for transaction sender: " + tx.getFrom());
+                    return false;
+                }
+            }
+
             long expectedNonce = getAccountNonce(tx.getFrom());
             if (tx.getNonce() != expectedNonce) {
                 System.err.println("Nonce mismatch for " + tx.getFrom() + ": expected " + expectedNonce +
@@ -254,7 +264,7 @@ public class Blockchain {
             }
 
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
-            long maxPossibleFee = tx.calculateTransactionFee(tx.getGasLimit());
+            long maxPossibleFee = tx.maxFee();
 
             if (tx.getGasLimit() <= 0 || tx.getGasPrice() <= 0) {
                 return false;

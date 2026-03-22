@@ -1,6 +1,7 @@
 package pt.tecnico.depchain.evm;
 
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
@@ -49,8 +50,16 @@ public abstract class Transaction implements Serializable {
 
     public abstract String getInput();
 
+    public long maxFee() {
+        return gasPrice * gasLimit;
+    }
+
+    public long actualFee(long gasUsed) {
+        return gasPrice * gasUsed;
+    }
+
     public long calculateTransactionFee(long gasUsed) {
-        return Math.min(gasPrice * gasLimit, gasPrice * gasUsed);
+        return Math.min(maxFee(), actualFee(gasUsed));
     }
 
     public byte[] getSignature() {
@@ -65,6 +74,9 @@ public abstract class Transaction implements Serializable {
     }
 
     public boolean verifySignature(PublicKey publicKey) throws Exception {
+        if (publicKey == null || signature == null) {
+            return false;
+        }
         Signature verifier = Signature.getInstance("SHA256withECDSA");
         verifier.initVerify(publicKey);
         verifier.update(getSigningBytes());
@@ -72,6 +84,23 @@ public abstract class Transaction implements Serializable {
     }
 
     protected byte[] getSigningBytes() {
-        return (from + to + nonce).getBytes();
+        String data = String.join("|",
+            from == null ? "" : from,
+            to == null ? "" : to,
+            String.valueOf(value),
+            String.valueOf(gasLimit),
+            String.valueOf(gasPrice),
+            String.valueOf(nonce),
+            getInput() == null ? "" : getInput()
+        );
+        return data.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public String toString() {
+        return "Tx[from=" + from +
+            ", to=" + to +
+            ", value=" + value +
+            ", nonce=" + nonce + "]";
     }
 }
