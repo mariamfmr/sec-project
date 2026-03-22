@@ -11,8 +11,10 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.tuweni.bytes.Bytes;
 import org.hyperledger.besu.datatypes.Address;
@@ -23,18 +25,17 @@ import org.hyperledger.besu.evm.fluent.EVMExecutor;
 import org.hyperledger.besu.evm.fluent.SimpleWorld;
 import org.hyperledger.besu.evm.frame.MessageFrame;
 import org.hyperledger.besu.evm.tracing.OperationTracer;
+import org.hyperledger.besu.evm.worldstate.WorldUpdater;
 
 public class Blockchain {
 
     // In-memory blockchain representation
     private final List<Block> chain = new ArrayList<>();
 
-    // Track balances for native cryptocurrency
-    private final Map<String, Account> accounts = new HashMap<>();
-
     // Keep an in-memory EVM world so contracts and storage persist across blocks.
     private final SimpleWorld evmWorld = new SimpleWorld();
     private final Map<String, String> deployedContracts = new HashMap<>();
+    private final Set<String> knownAddresses = new HashSet<>();
 
     // Track blockchain state for validation
     private String previousHash = "0";
@@ -52,7 +53,7 @@ public class Blockchain {
 
     // Get the current nonce for an account
     public synchronized long getAccountNonce(String address) {
-        Account account = accounts.get(address);
+        MutableAccount account = evmWorld.getAccount(toEvmAddress(address));
         return account != null ? account.getNonce() : 0L;
     }
 
@@ -69,18 +70,44 @@ public class Blockchain {
         return deployedContracts.get(contractName);
     }
 
-    private BigInteger getDepCoinBalance(String address) {
-        Account account = accounts.get(address);
-        BigInteger balance = account != null ? account.getBalance() : null;
-        if (balance == null) {
-            throw new IllegalArgumentException("Account not found: " + address);
+    private boolean hasAccount(String logicalAddress) {
+        if (logicalAddress == null || logicalAddress.isEmpty()) {
+            return false;
         }
-        return balance;
+        return evmWorld.getAccount(toEvmAddress(logicalAddress)) != null;
+    }
+
+    private MutableAccount requireAccount(String logicalAddress) {
+        MutableAccount account = evmWorld.getAccount(toEvmAddress(logicalAddress));
+        if (account == null) {
+            throw new IllegalArgumentException("Account not found: " + logicalAddress);
+        }
+        return account;
+    }
+
+    private BigInteger getDepCoinBalance(String address) {
+        return requireAccount(address).getBalance().toBigInteger();
+    }
+
+    private void setAccountState(String logicalAddress, BigInteger balance, long nonce) {
+        syncAccountToEvm(logicalAddress, balance, nonce);
+        knownAddresses.add(logicalAddress);
+    }
+
+    private void syncAccountToEvm(String logicalAddress, BigInteger balance, long nonce) {
+        Address evmAddress = toEvmAddress(logicalAddress);
+        MutableAccount evmAccount = evmWorld.getAccount(evmAddress);
+        if (evmAccount == null) {
+            evmAccount = evmWorld.createAccount(evmAddress, nonce, Wei.of(balance));
+        } else {
+            evmAccount.setBalance(Wei.of(balance));
+            evmAccount.setNonce(nonce);
+        }
     }
 
     // Set initial balance for an account
     public void setDepCoinBalance(String address, BigInteger initialBalance) {
-        accounts.put(address, new Account(address, initialBalance, 0L));
+        setAccountState(address, initialBalance, 0L);
     }
 
     // Initialize the blockchain with a genesis block that sets up initial account balances and nonces.
@@ -141,11 +168,20 @@ public class Blockchain {
 
     private boolean executeTransaction(Transaction tx, boolean genesis) {
         try {
+            MutableAccount senderAccount = requireAccount(tx.getFrom());
+            long senderNonceBeforeExecution = senderAccount.getNonce();
+            senderAccount.setNonce(senderNonceBeforeExecution + 1);
+
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
             long maxPossibleFee = tx.calculateTransactionFee(tx.getGasLimit());
+            long upfrontGasCharge = genesis ? 0L : maxPossibleFee;
 
-            if (!genesis && senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + maxPossibleFee)) < 0) {
+            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + upfrontGasCharge)) < 0) {
                 throw new IllegalArgumentException("Insufficient balance for max gas exposure");
+            }
+
+            if (upfrontGasCharge > 0) {
+                senderAccount.decrementBalance(Wei.of(BigInteger.valueOf(upfrontGasCharge)));
             }
 
             long gasUsed;
@@ -158,7 +194,7 @@ public class Blockchain {
                 gasUsed = GasMechanism.calculateGasCost(tx.getInput());
             } else if (tx.getTo() == null || tx.getTo().isEmpty()) {
                 DeploymentResult deployment =
-                    deploySmartContract(tx.getInput(), tx.getFrom(), tx.getValue(), tx.getGasLimit());
+                    deploySmartContract(tx.getInput(), tx.getFrom(), tx.getValue(), tx.getGasLimit(), senderNonceBeforeExecution);
                 targetContractAddress = deployment.contractAddress();
                 gasUsed = deployment.gasUsed();
             } else {
@@ -166,9 +202,13 @@ public class Blockchain {
             }
 
             long gasFee = tx.calculateTransactionFee(gasUsed);
-            long effectiveGasFee = genesis ? 0L : gasFee;
-            if (senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + effectiveGasFee)) < 0) {
-                throw new IllegalArgumentException("Insufficient balance after measured gas accounting");
+            if (!genesis && gasFee > maxPossibleFee) {
+                throw new IllegalStateException("Measured gas exceeds gas limit accounting");
+            }
+
+            long refund = genesis ? 0L : (maxPossibleFee - gasFee);
+            if (refund > 0) {
+                senderAccount.incrementBalance(Wei.of(BigInteger.valueOf(refund)));
             }
 
             if (!isContractTx) {
@@ -176,35 +216,19 @@ public class Blockchain {
                 if (tx.getTo() == null || tx.getTo().isEmpty()) {
                     throw new IllegalArgumentException("Recipient address is required for external transfer");
                 }
-                BigInteger recipientBalance = getDepCoinBalance(tx.getTo());
-                accounts.put(tx.getFrom(),
-                    new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + effectiveGasFee)),
-                                getAccountNonce(tx.getFrom())));
-                accounts.put(tx.getTo(),
-                        new Account(tx.getTo(), recipientBalance.add(BigInteger.valueOf(tx.getValue())),
-                                getAccountNonce(tx.getTo())));
+                MutableAccount recipientAccount = requireAccount(tx.getTo());
+                senderAccount.decrementBalance(Wei.of(BigInteger.valueOf(tx.getValue())));
+                recipientAccount.incrementBalance(Wei.of(BigInteger.valueOf(tx.getValue())));
             } else {
-                accounts.put(tx.getFrom(),
-                    new Account(tx.getFrom(), senderBalance.subtract(BigInteger.valueOf(tx.getValue() + effectiveGasFee)),
-                                getAccountNonce(tx.getFrom())));
-
-                if (tx.getValue() > 0) {
-                    BigInteger targetBalance = accounts.containsKey(targetContractAddress)
-                            ? accounts.get(targetContractAddress).getBalance()
-                            : BigInteger.ZERO;
-                    long targetNonce = accounts.containsKey(targetContractAddress)
-                            ? accounts.get(targetContractAddress).getNonce()
-                            : 0L;
-                    accounts.put(targetContractAddress,
-                            new Account(targetContractAddress, targetBalance.add(BigInteger.valueOf(tx.getValue())),
-                                    targetNonce));
-                }
+                senderAccount.decrementBalance(Wei.of(BigInteger.valueOf(tx.getValue())));
             }
-
-            if (!accounts.containsKey(tx.getFrom())) {
-                throw new IllegalStateException("Account not found: " + tx.getFrom());
+            knownAddresses.add(tx.getFrom());
+            if (tx.getTo() != null && !tx.getTo().isEmpty()) {
+                knownAddresses.add(tx.getTo());
             }
-            accounts.get(tx.getFrom()).incrementNonce();
+            if (targetContractAddress != null && !targetContractAddress.isEmpty()) {
+                knownAddresses.add(targetContractAddress);
+            }
 
             System.out.println("Transaction executed: " + tx.getFrom() + " -> " + tx.getTo() +
                     " : " + tx.getValue());
@@ -222,7 +246,7 @@ public class Blockchain {
 
     private boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
         try {
-            long expectedNonce = accounts.containsKey(tx.getFrom()) ? accounts.get(tx.getFrom()).getNonce() : 0L;
+            long expectedNonce = getAccountNonce(tx.getFrom());
             if (tx.getNonce() != expectedNonce) {
                 System.err.println("Nonce mismatch for " + tx.getFrom() + ": expected " + expectedNonce +
                         ", got " + tx.getNonce());
@@ -251,7 +275,7 @@ public class Blockchain {
                 return false;
             }
 
-            if ((tx.getInput() == null || tx.getInput().isEmpty()) && !accounts.containsKey(tx.getTo())) {
+            if ((tx.getInput() == null || tx.getInput().isEmpty()) && !hasAccount(tx.getTo())) {
                 System.err.println("Recipient account not found: " + tx.getTo());
                 return false;
             }
@@ -263,9 +287,10 @@ public class Blockchain {
         }
     }
 
-    private DeploymentResult deploySmartContract(String initCode, String senderAddress, long value, long gasLimit) {
+    private DeploymentResult deploySmartContract(String initCode, String senderAddress, long value, long gasLimit,
+                                                 long senderNonceForContractAddress) {
         Address sender = toEvmAddress(senderAddress);
-        Address contractAddress = Address.contractAddress(sender, getAccountNonce(senderAddress));
+        Address contractAddress = Address.contractAddress(sender, senderNonceForContractAddress);
 
         try {
             String normalizedInitCode = normalizeHex(initCode);
@@ -275,6 +300,7 @@ public class Blockchain {
             }
 
             GasUsageTracer tracer = new GasUsageTracer();
+            WorldUpdater worldUpdater = evmWorld.updater();
             EVMExecutor.evm(EvmSpecVersion.CANCUN)
                 .messageFrameType(MessageFrame.Type.CONTRACT_CREATION)
                 .sender(sender)
@@ -285,9 +311,11 @@ public class Blockchain {
                 .ethValue(Wei.of(value))
                 .gas(gasLimit)
                 .tracer(tracer)
-                .worldUpdater(evmWorld.updater())
-                .commitWorldState(true)
+                .worldUpdater(worldUpdater)
+                .commitWorldState(false)
                 .execute();
+            tracer.ensureSuccessful("Contract creation");
+            worldUpdater.commit();
 
             MutableAccount contractAccount = evmWorld.getAccount(contractAddress);
 
@@ -295,6 +323,7 @@ public class Blockchain {
                 // Try once with the full compiled ISTCoin init code if the provided tx init code was not enough.
                 String fullInitCode = normalizeHex(loadIstCoinInitCode());
                 tracer = new GasUsageTracer();
+                worldUpdater = evmWorld.updater();
                 EVMExecutor.evm(EvmSpecVersion.CANCUN)
                     .messageFrameType(MessageFrame.Type.CONTRACT_CREATION)
                     .sender(sender)
@@ -305,9 +334,11 @@ public class Blockchain {
                     .ethValue(Wei.of(value))
                     .gas(gasLimit)
                     .tracer(tracer)
-                    .worldUpdater(evmWorld.updater())
-                    .commitWorldState(true)
+                    .worldUpdater(worldUpdater)
+                    .commitWorldState(false)
                     .execute();
+                tracer.ensureSuccessful("Contract creation");
+                worldUpdater.commit();
 
                 contractAccount = evmWorld.getAccount(contractAddress);
             }
@@ -326,8 +357,9 @@ public class Blockchain {
             }
 
             deployedContracts.putIfAbsent("ISTCoin", contractAddress.toHexString());
+            knownAddresses.add(contractAddress.toHexString());
             System.out.println("[EVMExecutor] Contract deployed at " + contractAddress.toHexString());
-            return new DeploymentResult(contractAddress.toHexString(), tracer.gasUsed(gasLimit));
+            return new DeploymentResult(contractAddress.toHexString(), tracer.gasUsed());
         } catch (Exception e) {
             throw new IllegalStateException("Contract deployment failed: " + e.getMessage(), e);
         }
@@ -345,6 +377,7 @@ public class Blockchain {
 
         try {
             GasUsageTracer tracer = new GasUsageTracer();
+            WorldUpdater worldUpdater = evmWorld.updater();
             EVMExecutor.evm(EvmSpecVersion.CANCUN)
                 .messageFrameType(MessageFrame.Type.MESSAGE_CALL)
                 .sender(sender)
@@ -355,12 +388,14 @@ public class Blockchain {
                 .ethValue(Wei.of(value))
                 .gas(gasLimit)
                 .tracer(tracer)
-                .worldUpdater(evmWorld.updater())
-                .commitWorldState(true)
+                .worldUpdater(worldUpdater)
+                .commitWorldState(false)
                 .execute();
+            tracer.ensureSuccessful("Contract execution");
+            worldUpdater.commit();
 
             System.out.println("[EVMExecutor] Contract call executed successfully for " + contractAddress);
-            return tracer.gasUsed(gasLimit);
+            return tracer.gasUsed();
         } catch (Exception e) {
             throw new IllegalStateException("Contract execution failed: " + e.getMessage(), e);
         }
@@ -371,6 +406,7 @@ public class Blockchain {
     private static final class GasUsageTracer implements OperationTracer {
         private long initialGas = -1L;
         private long finalGas = -1L;
+        private MessageFrame.State topLevelFinalState = null;
 
         @Override
         public void traceContextEnter(MessageFrame frame) {
@@ -383,14 +419,22 @@ public class Blockchain {
         public void traceContextExit(MessageFrame frame) {
             if (isTopLevelFrame(frame)) {
                 finalGas = frame.getRemainingGas();
+                topLevelFinalState = frame.getState();
             }
         }
 
-        long gasUsed(long fallbackGasLimit) {
+        void ensureSuccessful(String operation) {
+            if (topLevelFinalState == MessageFrame.State.REVERT ||
+                topLevelFinalState == MessageFrame.State.EXCEPTIONAL_HALT) {
+                throw new IllegalStateException(operation + " failed with state: " + topLevelFinalState);
+            }
+        }
+
+        long gasUsed() {
             if (initialGas >= 0L && finalGas >= 0L && finalGas <= initialGas) {
                 return initialGas - finalGas;
             }
-            return fallbackGasLimit;
+            throw new IllegalStateException("Gas measurement failed");
         }
 
         private boolean isTopLevelFrame(MessageFrame frame) {
@@ -475,15 +519,11 @@ public class Blockchain {
             }
 
             GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
-            accounts.putAll(genesis.getState());
-
-            for (Map.Entry<String, Account> entry : accounts.entrySet()) {
+            for (Map.Entry<String, Account> entry : genesis.getState().entrySet()) {
                 String logicalAddress = entry.getKey();
                 Account account = entry.getValue();
-                Address evmAddress = toEvmAddress(logicalAddress);
-                if (evmWorld.getAccount(evmAddress) == null) {
-                    evmWorld.createAccount(evmAddress, account.getNonce(), Wei.of(account.getBalance()));
-                }
+                syncAccountToEvm(logicalAddress, account.getBalance(), account.getNonce());
+                knownAddresses.add(logicalAddress);
             }
 
             // Materialize the initial world-state by executing genesis transactions.
@@ -518,11 +558,17 @@ public class Blockchain {
                     .collect(Collectors.toList());
             persisted.state = new HashMap<>();
 
-            for (Map.Entry<String, Account> entry : accounts.entrySet()) {
-                String address = entry.getKey();
+            Set<String> addressesToPersist = new HashSet<>(knownAddresses);
+            addressesToPersist.addAll(deployedContracts.values());
+
+            for (String address : addressesToPersist) {
+                MutableAccount account = evmWorld.getAccount(toEvmAddress(address));
+                if (account == null) {
+                    continue;
+                }
                 PersistedAccountState accountState = new PersistedAccountState();
-                accountState.balance = entry.getValue().getBalance().toString();
-                accountState.nonce = entry.getValue().getNonce();
+                accountState.balance = account.getBalance().toString();
+                accountState.nonce = account.getNonce();
                 persisted.state.put(address, accountState);
             }
 
