@@ -1,0 +1,24 @@
+package pt.tecnico.depchain.evm;
+
+import java.math.BigInteger;
+import java.util.Map;
+
+public class ContractAccount extends Account {
+
+    private final String code; 
+    private final Map<String, String> storage;
+
+    public ContractAccount(String address, BigInteger balance, long nonce, String code, Map<String, String> storage) {
+        super(address, balance, nonce);
+        this.code = code;
+        this.storage = storage;
+    }
+
+    public String getCode() {
+        return this.code;
+    }
+
+    public Map<String, String> getStorage() {
+        return this.storage;
+    }
+}

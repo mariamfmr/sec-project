@@ -3,6 +3,7 @@ package pt.tecnico.depchain.evm;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.tuweni.bytes.Bytes;
+import org.apache.tuweni.units.bigints.UInt256;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Wei;
 import org.hyperledger.besu.evm.EvmSpecVersion;
@@ -44,11 +46,13 @@ public class Blockchain {
     private long blockNumber = 0;
 
     private static final Path GENESIS_PATH = Path.of("src/main/resources/evm/genesis.json");
+    private static final Path STATE_PATH = Path.of("src/main/resources/evm/state.json");
     private static final Path BLOCK_PERSISTENCE_DIR = Path.of("target/depchain-blocks");
         private static final Path IST_COIN_BYTECODE_PATH =
             Path.of("src/main/java/pt/tecnico/depchain/evm/build/ISTCoin.bin");
             private static final Path IST_COIN_ARTIFACT_PATH =
                 Path.of("src/main/java/pt/tecnico/depchain/evm/build/ISTCoin.json");
+    private static final String CONTRACT_ADDRESS = "0xd8b934580fcE35a11B58C6D73aDeE468a2833fa8";
 
     // Gson instance for JSON serialization/deserialization
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -114,6 +118,7 @@ public class Blockchain {
 
     // Initialize the blockchain with a genesis block that sets up initial account balances and nonces.
     public Blockchain() {
+        loadState();
         initializeGenesisBlock();
     }
 
@@ -193,15 +198,19 @@ public class Blockchain {
             boolean isContractTx = input != null && !input.isEmpty();
 
             if (!isContractTx) {
+                System.out.println("External transfer transaction detected, calculating intrinsic gas cost");
                 gasUsed = GasMechanism.calculateGasCost(tx.getInput());
             } else if (tx.getTo() == null || tx.getTo().isEmpty()) {
+                System.out.println("Contract creation transaction detected, deploying contract");
                 DeploymentResult deployment =
                     deploySmartContract(tx.getInput(), tx.getFrom(), tx.getValue(), tx.getGasLimit(), senderNonceBeforeExecution);
                 targetContractAddress = deployment.contractAddress();
                 gasUsed = deployment.gasUsed();
             } else {
+                System.out.println("Contract call transaction detected, executing contract");
                 gasUsed = executeSmartContract(tx.getInput(), tx.getFrom(), tx.getTo(), tx.getValue(), tx.getGasLimit());
             }
+            System.out.println("Gas used for transaction: " + gasUsed);
 
             long gasFee = tx.actualFee(gasUsed);
             if (!genesis && gasFee > maxPossibleFee) {
@@ -381,7 +390,7 @@ public class Blockchain {
         Address contract = toEvmAddress(contractAddress);
         MutableAccount contractAccount = evmWorld.getAccount(contract);
 
-        if (contractAccount == null || contractAccount.getCode().isEmpty()) {
+        if (contractAccount == null ) {
             throw new IllegalStateException("Contract not deployed at address: " + contractAddress);
         }
 
@@ -521,6 +530,40 @@ public class Blockchain {
         return runtime;
     }
 
+    private void loadState() {
+        if (!Files.exists(STATE_PATH)) {
+            System.err.println("[Blockchain] State file not found. Starting with a fresh state.");
+            return;
+        }
+
+        try {
+            String json = Files.readString(STATE_PATH);
+            Map<String, Account> state = gson.fromJson(json, new TypeToken<Map<String, Account>>() {}.getType());
+            for (Map.Entry<String, Account> entry : state.entrySet()) {
+                String address = entry.getKey();
+                Account account = entry.getValue();
+                if (account instanceof ContractAccount contract) {
+                    Address evmAddress = toEvmAddress(address);
+                    MutableAccount evmAccount = evmWorld.createAccount(evmAddress, contract.getNonce(), Wei.of(contract.getBalance()));
+                    // Load the runtime bytecode dynamically
+                    String runtimeCode = loadIstCoinRuntimeCode();
+                    evmAccount.setCode(Bytes.fromHexString(runtimeCode));
+                    for (Map.Entry<String, String> storageEntry : contract.getStorage().entrySet()) {
+                        UInt256 key = UInt256.fromHexString(storageEntry.getKey());
+                        UInt256 value = UInt256.fromHexString(storageEntry.getValue());
+                        evmAccount.setStorageValue(key, value);
+                    }
+                } else {
+                    syncAccountToEvm(address, account.getBalance(), account.getNonce());
+                }
+                knownAddresses.add(address);
+            }
+            System.out.println("[Blockchain] State loaded from file.");
+        } catch (IOException e) {
+            System.err.println("Failed to load state: " + e.getMessage());
+        }
+    }
+
     private void initializeGenesisBlock() {
         try {
             if (!Files.exists(GENESIS_PATH)) {
@@ -532,25 +575,22 @@ public class Blockchain {
             for (Map.Entry<String, Account> entry : genesis.getState().entrySet()) {
                 String logicalAddress = entry.getKey();
                 Account account = entry.getValue();
-                syncAccountToEvm(logicalAddress, account.getBalance(), account.getNonce());
+                if (account instanceof ContractAccount contract) {
+                    Address evmAddress = toEvmAddress(logicalAddress);
+                    MutableAccount evmAccount = evmWorld.createAccount(evmAddress, contract.getNonce(), Wei.of(contract.getBalance()));
+                    String runtimeCode = loadIstCoinRuntimeCode();
+                    evmAccount.setCode(Bytes.fromHexString(runtimeCode));
+                    for (Map.Entry<String, String> storageEntry : contract.getStorage().entrySet()) {
+                        UInt256 key = UInt256.fromHexString(storageEntry.getKey());
+                        UInt256 value = UInt256.fromHexString(storageEntry.getValue());
+                        evmAccount.setStorageValue(key, value);
+                    }
+                } else {
+                    syncAccountToEvm(logicalAddress, account.getBalance(), account.getNonce());
+                }
                 knownAddresses.add(logicalAddress);
             }
 
-            // Materialize the initial world-state by executing genesis transactions.
-            for (Transaction tx : genesis.getTransactions()) {
-                if (!isTransactionValidByState(tx, true)) {
-                    throw new IllegalStateException("Invalid transaction in genesis: " + tx);
-                }
-                if (!executeTransaction(tx, true)) {
-                    throw new IllegalStateException("Failed executing genesis transaction: " + tx);
-                }
-            }
-
-            chain.add(genesis);
-            previousHash = genesis.getHash();
-            blockNumber = 1;
-
-            persistBlock(genesis);
             System.out.println("Genesis block loaded with " + genesis.getState().size() + " accounts.");
         } catch (Exception e) {
             System.err.println("Failed to initialize genesis block: " + e.getMessage());
@@ -586,6 +626,30 @@ public class Blockchain {
             Files.writeString(filePath, gson.toJson(persisted));
         } catch (IOException e) {
             System.err.println("Failed to persist block " + block.getNumber() + ": " + e.getMessage());
+        }
+    }
+
+    private void persistState() {
+        Map<String, Account> state = new HashMap<>();
+        for (String address : knownAddresses) {
+            MutableAccount account = evmWorld.getAccount(toEvmAddress(address));
+            if (account != null) {
+                BigInteger balance = account.getBalance().toBigInteger();
+                long nonce = account.getNonce();
+                if (account.getCode() != null && !account.getCode().isEmpty()) {
+                    // Exclude the code and only mark it as a contract
+                    state.put(address, new ContractAccount(address, balance, nonce, null, new HashMap<>()));
+                } else {
+                    state.put(address, new Account(address, balance, nonce));
+                }
+            }
+        }
+
+        try {
+            Files.writeString(STATE_PATH, gson.toJson(state));
+            System.out.println("[Blockchain] State persisted to file.");
+        } catch (IOException e) {
+            System.err.println("Failed to persist state: " + e.getMessage());
         }
     }
 
