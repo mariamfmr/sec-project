@@ -75,7 +75,7 @@ class BlockchainGenesisStateTest {
             "client1", "0xB1", 1000L, 21_000L, 1L, BigInteger.valueOf(1000L), 0L
         );
 
-        assertFalse(blockchain.isTransactionValidByState(tx));
+        assertFalse(blockchain.isTransactionValidByState(tx, false));
     }
 
     @Test
@@ -87,7 +87,7 @@ class BlockchainGenesisStateTest {
             "0xB1", "0xA1", 0L, 2_000L, 1L, BigInteger.ZERO, 0L
         );
 
-        assertFalse(blockchain.isTransactionValidByState(tx),
+        assertFalse(blockchain.isTransactionValidByState(tx, false),
             "Validation should reject tx when value + max possible fee exceeds sender balance");
     }
 
