@@ -28,6 +28,15 @@ public class ClientReply implements Serializable {
         this.opcode = result.getOpcode();   
     }
 
+    public ClientReply(String replicaId, String requestId, long view, boolean executed, String returnData, String opcode) {
+        this.replicaId = replicaId;
+        this.requestId = requestId;
+        this.view = view;
+        this.executed = executed;
+        this.returnData = returnData;
+        this.opcode = opcode;
+    }
+
     public byte[] signingBytes() {
         String s = replicaId + "|" + requestId + "|" + executed + "|" + view;
         return s.getBytes(StandardCharsets.UTF_8);

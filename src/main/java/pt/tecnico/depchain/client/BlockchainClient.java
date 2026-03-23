@@ -4,8 +4,6 @@ import java.io.Closeable;
 import java.math.BigInteger;
 import java.security.KeyPair;
 import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
 import java.util.Scanner;
 import pt.tecnico.depchain.evm.ContractTransaction;
 import pt.tecnico.depchain.evm.ExternalTransaction;
@@ -18,19 +16,14 @@ public class BlockchainClient implements Closeable {
     private final DepChainClient depChainClient;
     private final long gasPrice = 1;
 
-    private final Map<String, Long> nonceTracker = new HashMap<>();
-
     public BlockchainClient(String selfAddress, KeyPair keyPair, DepChainClient depChainClient) {
         this.selfAddress = selfAddress;
         this.keyPair = keyPair;
         this.depChainClient = depChainClient;
-        this.nonceTracker.put(selfAddress, 0L); // Initialize nonce for the client
     }
 
-    private synchronized long getNextNonce(String address) {
-        long currentNonce = nonceTracker.getOrDefault(address, 0L);
-        nonceTracker.put(address, currentNonce + 1);
-        return currentNonce;
+    private long getNextNonce(String address) throws Exception {
+        return depChainClient.getNonce(address);
     }
 
     private long getUserGasLimit() {

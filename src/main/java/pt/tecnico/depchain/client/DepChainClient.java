@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import pt.tecnico.depchain.crypto.CryptoUtils;
+import pt.tecnico.depchain.evm.Transaction;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 
@@ -19,6 +20,8 @@ import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
  * DepChainClient is the main client class that allows users to send commands to the blockchain and receive replies.
  */
 public class DepChainClient implements Closeable {
+    private static final String NONCE_QUERY_PREFIX = "READ_NONCE::";
+
     private final String clientId;
     private final KeyPair keyPair;
     private final AuthenticatedPerfectLink apl;
@@ -159,6 +162,17 @@ public class DepChainClient implements Closeable {
         }
 
         return replies.get(0);
+    }
+
+    public long getNonce(String address) throws Exception {
+        String requestId = append(NONCE_QUERY_PREFIX + address, 15_000);
+        ClientReply reply = awaitReply(requestId, 15_000);
+
+        if (!reply.isExecuted() || !Transaction.RETURN.equals(reply.getOpcode()) || reply.getReturnData() == null) {
+            throw new Exception("[CLIENT] Invalid nonce reply for address " + address);
+        }
+
+        return Long.parseLong(reply.getReturnData());
     }
 
     @Override

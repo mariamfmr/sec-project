@@ -66,6 +66,7 @@ public class HotStuffImpl {
     private static final String PHASE_COMMIT_VOTE = "COMMIT_VOTE";
     private static final String PHASE_NEW_VIEW = "NEW_VIEW";
     private static final String BLOCK_CMD_PREFIX = "BLOCKCMD::";
+    private static final String NONCE_QUERY_PREFIX = "READ_NONCE::";
     private static final int LEADER_MAX_BATCH_REQUESTS = 200;
     private static final long LEADER_MAX_BLOCK_GAS_LIMIT = 500_000L;
     private static final long LEADER_BLOCK_TIMEOUT_MS = 2000;
@@ -1080,6 +1081,18 @@ public class HotStuffImpl {
             return;
         }
 
+        if (isNonceQueryCommand(req.getCommand())) {
+            String queriedAddress = decodeNonceQueryAddress(req.getCommand());
+            if (queriedAddress == null || queriedAddress.isEmpty()) {
+                sendClientReply(req.getClientId(), req.getRequestId(), false, null, Transaction.REVERT);
+                return;
+            }
+
+            long chainNonce = blockchain.getAccountNonce(queriedAddress);
+            sendClientReply(req.getClientId(), req.getRequestId(), true, Long.toString(chainNonce), Transaction.RETURN);
+            return;
+        }
+
         Transaction parsedTx = parseTransactionCommand(req.getCommand());
         if (parsedTx != null) {
             // Add to local mempool instead of blockchain
@@ -1090,6 +1103,17 @@ public class HotStuffImpl {
 
         requestQueue.offer(req);
         System.out.println("Queued client request: " + req.getRequestId());
+    }
+
+    private boolean isNonceQueryCommand(String command) {
+        return command != null && command.startsWith(NONCE_QUERY_PREFIX);
+    }
+
+    private String decodeNonceQueryAddress(String command) {
+        if (!isNonceQueryCommand(command)) {
+            return null;
+        }
+        return command.substring(NONCE_QUERY_PREFIX.length()).trim();
     }
 
     // Verifies the signature of a client request
@@ -1119,6 +1143,17 @@ public class HotStuffImpl {
             }
         } catch (Exception e) {
             System.err.println("[REPLICA" + id + "] Failed sending client reply: " + e.getMessage());
+        }
+    }
+
+    private void sendClientReply(String clientId, String requestId, boolean executed, String returnData, String opcode) {
+        try {
+            ClientReply rep = new ClientReply(id, requestId, curRound.get(), executed, returnData, opcode);
+            byte[] sig = CryptoUtils.sign(rep.signingBytes(), privKey);
+            rep.setSignature(sig);
+            sendToClient(clientId, CryptoUtils.serializeObject(rep), 500);
+        } catch (Exception e) {
+            System.err.println("[REPLICA" + id + "] Failed sending query reply: " + e.getMessage());
         }
     }
 
