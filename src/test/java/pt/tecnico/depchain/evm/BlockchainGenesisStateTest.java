@@ -27,7 +27,7 @@ class BlockchainGenesisStateTest {
 
     @Test
     void blockchainInitializesFromGenesisAndAppliesGenesisTransactions() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         assertFalse(blockchain.getChain().isEmpty(), "Genesis block should be present in chain");
 
@@ -37,7 +37,7 @@ class BlockchainGenesisStateTest {
 
     @Test
     void blockchainInitializesAndStoresIstCoinDeploymentAddress() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         String deployedAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(deployedAddress, "Expected ISTCoin deployment address to be available after genesis init");
@@ -49,7 +49,7 @@ class BlockchainGenesisStateTest {
 
     @Test
     void applyCommittedBlock_contractCallAfterGenesis_succeedsAndIncrementsSenderNonce() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(contractAddress, "Contract address should be available for post-genesis call");
@@ -69,10 +69,10 @@ class BlockchainGenesisStateTest {
 
     @Test
     void unknownSenderNotInGenesis_isRejectedByStateValidation() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "client1", "0xB1", 1000L, 21_000L, 1L, BigInteger.valueOf(1000L), 0L
+            "client1", "0xB1", 1000L, 21_000L, 1L, 0L
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false));
@@ -80,11 +80,11 @@ class BlockchainGenesisStateTest {
 
     @Test
     void stateValidation_rejectsWhenMaxGasExposureExceedsBalance() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         // 0xB1 starts with 1000 DepCoin in genesis.
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "0xB1", "0xA1", 0L, 2_000L, 1L, BigInteger.ZERO, 0L
+            "0xB1", "0xA1", 0L, 2_000L, 1L, 0L
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false),
@@ -93,7 +93,7 @@ class BlockchainGenesisStateTest {
 
     @Test
     void contractCall_chargesMeasuredGasWithinExpectedBounds() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(contractAddress, "Contract should be deployed during genesis");
@@ -120,10 +120,10 @@ class BlockchainGenesisStateTest {
 
     @Test
     void applyCommittedBlock_transferToUnknownRecipient_throws() {
-        Blockchain blockchain = new Blockchain();
+        Blockchain blockchain = new Blockchain("replica1");
 
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "0xA1", "0xNEW", 1000L, 21_000L, 1L, BigInteger.valueOf(1000L), 1L
+            "0xA1", "0xNEW", 1000L, 21_000L, 1L, 1L
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);

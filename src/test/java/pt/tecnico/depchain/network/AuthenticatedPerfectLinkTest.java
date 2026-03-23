@@ -19,7 +19,7 @@ class AuthenticatedPerfectLinkTest {
     // Initialize membership state and DH MAC keys used by authenticated link tests.
     @BeforeAll
     static void setupMembership() throws Exception {
-        Membership.loadConfig.getMembershipCsv()File(Config.getMembershipCsv(), false);
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
         Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
         for (String id : new String[] {"replica1", "replica2", "replica3", "replica4"}) {
             Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));

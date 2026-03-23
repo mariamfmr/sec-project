@@ -88,7 +88,7 @@ public class GenesisBlock extends Block {
                 System.out.println("Loaded contract transaction from genesis: " + from + " -> " + to + " | value: " + value + " | input: " + input);
             } else {
                 transactions.add(
-                    ExternalTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, BigInteger.valueOf(value), nonce)
+                    ExternalTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, nonce)
                 );
                 System.out.println("Loaded external transaction from genesis: " + from + " -> " + to + " | value: " + value);
             }

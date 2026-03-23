@@ -99,7 +99,7 @@ public class ClientMain {
         System.out.print("Insert receiver address: ");
         String receiver = scanner.nextLine().trim();
         System.out.print("Insert amount to transfer: ");
-        BigInteger amount = new BigInteger(scanner.nextLine().trim());
+        long amount = Long.parseLong(scanner.nextLine().trim());
         blockchainClient.executeExternal(receiver, amount);
     }
 
@@ -130,7 +130,7 @@ public class ClientMain {
                 System.out.print("Insert receiver address: ");
                 String receiver = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
-                BigInteger amount = new BigInteger(scanner.nextLine().trim());
+                long amount = Long.parseLong(scanner.nextLine().trim());
                 blockchainClient.transfer(Config.getContractAddress(), receiver, amount);
                 System.out.println("[Client] Transfer request sent.");
                 break;
@@ -140,7 +140,7 @@ public class ClientMain {
                 System.out.print("Insert receiver address: ");
                 String to = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
-                BigInteger value = new BigInteger(scanner.nextLine().trim());
+                long value = Long.parseLong(scanner.nextLine().trim());
                 blockchainClient.transferFrom(Config.getContractAddress(), from, to, value);
                 System.out.println("[Client] TransferFrom request sent.");
                 break;
@@ -148,7 +148,7 @@ public class ClientMain {
                 System.out.print("Insert spender address: ");
                 String spender = scanner.nextLine().trim();
                 System.out.print("Insert amount: ");
-                BigInteger val = new BigInteger(scanner.nextLine().trim());
+                long val = Long.parseLong(scanner.nextLine().trim());
                 blockchainClient.approve(Config.getContractAddress(), spender, val);
                 System.out.println("[Client] Approve request sent.");
                 break;

@@ -16,7 +16,7 @@ public class BlockchainClient implements Closeable {
     private final String selfAddress;
     private final KeyPair keyPair;
     private final DepChainClient depChainClient;
-    private final long gasPrice = 10;
+    private final long gasPrice = 1;
 
     private final Map<String, Long> nonceTracker = new HashMap<>();
 
@@ -51,12 +51,12 @@ public class BlockchainClient implements Closeable {
     }
 
     // ------------------------------- EXTERNAL TRANSACTIONS -------------------------------
-    public void executeExternal(String receiver, BigInteger amount) {
+    public void executeExternal(String receiver, long amount) {
         try {
             long nonce = getNextNonce(selfAddress);
             long gasLimit = getUserGasLimit();
             ExternalTransaction transaction = ExternalTransaction.create(
-                selfAddress, receiver, 0L, gasLimit, gasPrice, amount, nonce, keyPair
+                selfAddress, receiver, amount, gasLimit, gasPrice, nonce, keyPair
             );
 
             // Serialize and send the transaction using DepChainClient
@@ -90,23 +90,23 @@ public class BlockchainClient implements Closeable {
         return decodeAbiUint256(callContractFunction(contractAddress, "70a08231", List.of(paddedOwner)));
     }
 
-    public void transfer(String contractAddress, String receiver, BigInteger amount) {
+    public void transfer(String contractAddress, String receiver, long amount) {
         String paddedReceiver = padHexStringTo256Bit(receiver);
-        String paddedAmount = padHexStringTo256Bit(amount.toString(16));
+        String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
         long gasLimit = getUserGasLimit();
         executeContractFunction(contractAddress, "a9059cbb", List.of(paddedReceiver, paddedAmount));
     }
 
-    public void transferFrom(String contractAddress, String sender, String receiver, BigInteger amount) {
+    public void transferFrom(String contractAddress, String sender, String receiver, long amount) {
         String paddedSender = padHexStringTo256Bit(sender);
         String paddedReceiver = padHexStringTo256Bit(receiver);
-        String paddedAmount = padHexStringTo256Bit(amount.toString(16));
+        String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
         executeContractFunction(contractAddress, "23b872dd", List.of(paddedSender, paddedReceiver, paddedAmount));
     }
 
-    public void approve(String contractAddress, String spender, BigInteger amount) {
+    public void approve(String contractAddress, String spender, long amount) {
         String paddedSpender = padHexStringTo256Bit(spender);
-        String paddedAmount = padHexStringTo256Bit(amount.toString(16));
+        String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
         executeContractFunction(contractAddress, "095ea7b3", List.of(paddedSpender, paddedAmount));
     }
 

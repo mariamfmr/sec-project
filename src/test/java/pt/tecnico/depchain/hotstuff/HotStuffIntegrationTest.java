@@ -14,7 +14,7 @@ import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
-class HotStuffIntegrationTest 
+class HotStuffIntegrationTest { 
     private static final String[] IDS = {"replica1", "replica2", "replica3", "replica4"};
     private static final AtomicInteger NEXT_PORT_BASE = new AtomicInteger(20000);
     private int[] ports;
