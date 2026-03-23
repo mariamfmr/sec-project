@@ -47,6 +47,7 @@ public class ClientMain {
             System.out.println("[Client] Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
 
             while (true) {
+                Thread.sleep(100); 
                 printMenu();
                 System.out.print("$ Select an option: ");
                 String option = scanner.nextLine().trim();

@@ -166,6 +166,27 @@ public class DepChainClient implements Closeable {
 
     public long getNonce(String address) throws Exception {
         String requestId = append(NONCE_QUERY_PREFIX + address, 15_000);
+
+        // Wait for f + 1 replies
+        int f = (Membership.getReplicaMembersPorts().size() - 1) / 3;
+        int requiredReplies = f + 1;
+        int receivedReplies = 0;
+
+        System.out.println("[CLIENT] Waiting for " + requiredReplies + " replies for nonce query. Request ID: " + requestId);
+
+        long startTime = System.currentTimeMillis();
+        synchronized (this) {
+            while (receivedReplies < requiredReplies && System.currentTimeMillis() - startTime < 15_000) {
+                this.wait(100); 
+                receivedReplies = getReplyCount(requestId);
+            }
+        }
+
+        if (receivedReplies < requiredReplies) {
+            throw new Exception("[CLIENT] Timeout waiting for f + 1 replies for nonce query.");
+        }
+
+        // Retrieve the best reply after ensuring f + 1 replies
         ClientReply reply = awaitReply(requestId, 15_000);
 
         if (!reply.isExecuted() || !Transaction.RETURN.equals(reply.getOpcode()) || reply.getReturnData() == null) {

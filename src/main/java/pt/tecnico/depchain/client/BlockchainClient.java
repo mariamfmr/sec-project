@@ -14,8 +14,8 @@ public class BlockchainClient implements Closeable {
     private final String selfAddress;
     private final KeyPair keyPair;
     private final DepChainClient depChainClient;
-    private final long gasPrice = 1;
 
+    // Constructor
     public BlockchainClient(String selfAddress, KeyPair keyPair, DepChainClient depChainClient) {
         this.selfAddress = selfAddress;
         this.keyPair = keyPair;
@@ -23,10 +23,14 @@ public class BlockchainClient implements Closeable {
     }
 
     private long getNextNonce(String address) throws Exception {
-        return depChainClient.getNonce(address);
+        // Query the current nonce for the address from the blockchain
+        long nonce = depChainClient.getNonce(address);
+        Thread.sleep(100);
+        return nonce;
     }
 
     private long getUserGasLimit() {
+        // Prompt the user to enter a gas limit for the transaction
         Scanner scanner = new Scanner(System.in);
         System.out.print("Enter gas limit for the transaction: ");
         while (true) {
@@ -44,13 +48,11 @@ public class BlockchainClient implements Closeable {
     }
 
     private long getUserGasPrice() {
+        // Prompt the user to enter a gas price for the transaction
         Scanner scanner = new Scanner(System.in);
         System.out.print("Enter gas price for the transaction: ");
         while (true) {
             String input = scanner.nextLine();
-            if (input.isEmpty()) {
-                return gasPrice; // Use default gas price
-            }
             try {
                 long userGasPrice = Long.parseLong(input);
                 if (userGasPrice > 0) {
@@ -67,91 +69,130 @@ public class BlockchainClient implements Closeable {
     // ------------------------------- EXTERNAL TRANSACTIONS -------------------------------
     public void executeExternal(String receiver, long amount) {
         try {
+            // Get the next nonce for the sender's address
             long nonce = getNextNonce(selfAddress);
+
+            // Get gas limit from user input
             long gasLimit = getUserGasLimit();
+
+            // Get gas price from user input
             long gasPrice = getUserGasPrice();
+
+            // Create the ExternalTransaction
             ExternalTransaction transaction = ExternalTransaction.create(
                 selfAddress, receiver, amount, gasLimit, gasPrice, nonce, keyPair
             );
 
             // Serialize and send the transaction using DepChainClient
             String encodedTransaction = ClientRequest.encodeTransaction(transaction);
+
+            // Append the transaction to the DepChainClient and wait for the request ID
             String requestId = depChainClient.append(encodedTransaction, 15_000);
+
             System.out.println("[BlockchainClient] DepCoin transfer request sent. Request ID: " + requestId);
         } catch (Exception e) {
             System.err.println("[BlockchainClient] Error creating ExternalTransaction: " + e.getMessage());
         }
     }
 
-    // ------------------------------- CONTRACT TRANSACTIONS -------------------------------
+    // ------------------------------- ERC20 CONTRACT INTERACTIONS -------------------------------
+    
+    // Gets the name of the token from the contract
     public String name(String contractAddress) {
         return decodeAbiString(callContractFunction(contractAddress, "06fdde03", List.of()));
     }
 
+    // Gets the symbol of the token from the contract
     public String symbol(String contractAddress) {
         return decodeAbiString(callContractFunction(contractAddress, "95d89b41", List.of()));
     }
 
+    // Gets the number of decimals used by the token from the contract
     public BigInteger decimals(String contractAddress) {
         return decodeAbiUint256(callContractFunction(contractAddress, "313ce567", List.of()));
     }
 
+    // Gets the total supply of the token from the contract
     public BigInteger totalSupply(String contractAddress) {
         return decodeAbiUint256(callContractFunction(contractAddress, "18160ddd", List.of()));
     }
 
+    // Gets the token balance of a specific owner from the contract
     public BigInteger balanceOf(String contractAddress, String owner) {
+        // Pad the owner address to 256 bits
         String paddedOwner = padHexStringTo256Bit(owner);
         return decodeAbiUint256(callContractFunction(contractAddress, "70a08231", List.of(paddedOwner)));
     }
 
+    // Transfers tokens from the client's address to a receiver using the contract's transfer function
     public void transfer(String contractAddress, String receiver, long amount) {
         String paddedReceiver = padHexStringTo256Bit(receiver);
         String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
+
+        // Get gas limit and gas price from user input
         long gasLimit = getUserGasLimit();
         long gasPrice = getUserGasPrice();
+
         executeContractFunction(contractAddress, "a9059cbb", List.of(paddedReceiver, paddedAmount));
     }
 
+    // Transfers tokens from one address to another using the contract's transferFrom function
     public void transferFrom(String contractAddress, String sender, String receiver, long amount) {
         String paddedSender = padHexStringTo256Bit(sender);
         String paddedReceiver = padHexStringTo256Bit(receiver);
         String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
+
         executeContractFunction(contractAddress, "23b872dd", List.of(paddedSender, paddedReceiver, paddedAmount));
     }
 
+    // Approves a spender to spend a certain amount of tokens on behalf of the client's address using the contract's approve function
     public void approve(String contractAddress, String spender, long amount) {
         String paddedSpender = padHexStringTo256Bit(spender);
         String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
+
         executeContractFunction(contractAddress, "095ea7b3", List.of(paddedSpender, paddedAmount));
     }
 
+    // Gets the remaining allowance that a spender has to spend tokens on behalf of an owner using the contract's allowance function
     public BigInteger allowance(String contractAddress, String owner, String spender) {
         String paddedOwner = padHexStringTo256Bit(owner);
         String paddedSpender = padHexStringTo256Bit(spender);
+
         return decodeAbiUint256(callContractFunction(contractAddress, "dd62ed3e", List.of(paddedOwner, paddedSpender)));
     }
 
     // ------------------------------- CONTRACT FUNCTION HELPERS -------------------------------
     private String callContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
+            // Get the next nonce for the sender's address
             long nonce = getNextNonce(selfAddress);
+
+            // Get gas limit from user input
             long gasLimit = getUserGasLimit();
+
+            // Get gas price from user input
             long gasPrice = getUserGasPrice();
+
             String encodedArgs = encodeArguments(funcSelector, args);
+
+            // Create the ContractTransaction for the function call
             ContractTransaction transaction = ContractTransaction.create(
                 selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair
             );
 
             // Serialize and send the transaction using DepChainClient
             String encodedTransaction = ClientRequest.encodeTransaction(transaction);
+
+            // Append the transaction to the DepChainClient and wait for the request ID
             String requestId = depChainClient.append(encodedTransaction, 15_000);
+
             System.out.println("[BlockchainClient] Contract call request sent. Request ID: " + requestId);
             ClientReply reply = depChainClient.awaitReply(requestId, 15_000);
             if (!reply.isExecuted() || !Transaction.RETURN.equals(reply.getOpcode())) {
                 return null;
             }
             return reply.getReturnData();
+
         } catch (Exception e) {
             System.err.println("[BlockchainClient] Error creating ContractTransaction: " + e.getMessage());
             return null;
@@ -172,10 +213,13 @@ public class BlockchainClient implements Closeable {
             String encodedTransaction = ClientRequest.encodeTransaction(transaction);
             String requestId = depChainClient.append(encodedTransaction, 15_000);
             System.out.println("[BlockchainClient] Contract execution request sent. Request ID: " + requestId);
+
         } catch (Exception e) {
             System.err.println("[BlockchainClient] Error creating ContractTransaction: " + e.getMessage());
         }
     }
+
+    // ------------------------------- ABI ENCODING/DECODING HELPERS -------------------------------
 
     private String encodeArguments(String funcSelector, List<String> args) {
         StringBuilder encoded = new StringBuilder(funcSelector);
