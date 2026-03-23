@@ -50,11 +50,33 @@ public class BlockchainClient implements Closeable {
         }
     }
 
+    private long getUserGasPrice() {
+        Scanner scanner = new Scanner(System.in);
+        System.out.print("Enter gas price for the transaction: ");
+        while (true) {
+            String input = scanner.nextLine();
+            if (input.isEmpty()) {
+                return gasPrice; // Use default gas price
+            }
+            try {
+                long userGasPrice = Long.parseLong(input);
+                if (userGasPrice > 0) {
+                    return userGasPrice;
+                } else {
+                    System.out.print("Gas price must be greater than 0. Try again: ");
+                }
+            } catch (NumberFormatException e) {
+                System.out.print("Invalid input. Enter a valid gas price: ");
+            }
+        }
+    }
+
     // ------------------------------- EXTERNAL TRANSACTIONS -------------------------------
     public void executeExternal(String receiver, long amount) {
         try {
             long nonce = getNextNonce(selfAddress);
             long gasLimit = getUserGasLimit();
+            long gasPrice = getUserGasPrice();
             ExternalTransaction transaction = ExternalTransaction.create(
                 selfAddress, receiver, amount, gasLimit, gasPrice, nonce, keyPair
             );
@@ -94,6 +116,7 @@ public class BlockchainClient implements Closeable {
         String paddedReceiver = padHexStringTo256Bit(receiver);
         String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
         long gasLimit = getUserGasLimit();
+        long gasPrice = getUserGasPrice();
         executeContractFunction(contractAddress, "a9059cbb", List.of(paddedReceiver, paddedAmount));
     }
 
@@ -121,6 +144,7 @@ public class BlockchainClient implements Closeable {
         try {
             long nonce = getNextNonce(selfAddress);
             long gasLimit = getUserGasLimit();
+            long gasPrice = getUserGasPrice();
             String encodedArgs = encodeArguments(funcSelector, args);
             ContractTransaction transaction = ContractTransaction.create(
                 selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair
@@ -145,6 +169,7 @@ public class BlockchainClient implements Closeable {
         try {
             long nonce = getNextNonce(selfAddress);
             long gasLimit = getUserGasLimit();
+            long gasPrice = getUserGasPrice();
             String encodedArgs = encodeArguments(funcSelector, args);
             ContractTransaction transaction = ContractTransaction.create(
                 selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair
