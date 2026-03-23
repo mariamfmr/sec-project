@@ -18,7 +18,6 @@ mkdir -p "$KEY_DIR"
 mvn compile
 
 mvn exec:java \
-  -Dexec.mainClass="pt.tecnico.depchain.crypto.ThresholdKeyGen" \
-  -Dexec.args="$KEY_DIR"
+  -Dexec.mainClass="pt.tecnico.depchain.crypto.ThresholdKeyGen" 
 
 echo "Threshold keys written to $KEY_DIR"

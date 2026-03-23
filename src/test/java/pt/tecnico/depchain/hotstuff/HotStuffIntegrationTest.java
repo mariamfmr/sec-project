@@ -10,15 +10,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
+import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
-class HotStuffIntegrationTest {
-    private static final String CSV_PATH = "src/main/java/pt/tecnico/depchain/membership/membership.csv";
-    private static final String KS_PATH = "src/main/java/pt/tecnico/depchain/keys/truststore.jks";
-    private static final String KS_PASS = "changeit";
-    private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
-
+class HotStuffIntegrationTest 
     private static final String[] IDS = {"replica1", "replica2", "replica3", "replica4"};
     private static final AtomicInteger NEXT_PORT_BASE = new AtomicInteger(20000);
     private int[] ports;
@@ -30,14 +26,14 @@ class HotStuffIntegrationTest {
     // Loads membership, keystore material, and threshold keys used by all integration tests.
     @BeforeAll
     static void setupMembership() throws Exception {
-        Membership.loadCsvFile(CSV_PATH, false);
-        Membership.loadKeyStore(KS_PATH, KS_PASS);
+        Membership.loadCsvFile(Config.getClientsCsv(), false);
+        Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
         for (String id : IDS) {
             Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
         }
-        Membership.loadThresholdGroupKey(KEYS_PATH + "/threshold_group.key");
+        Membership.loadThresholdGroupKey(Config.getKeysPath() + "/threshold_group.key");
         for (String id : IDS) {
-            Membership.loadThresholdKeyShare(id, KEYS_PATH + "/threshold_share_" + id + ".key");
+            Membership.loadThresholdKeyShare(id, Config.getKeysPath() + "/threshold_share_" + id + ".key");
         }
     }
 

@@ -28,6 +28,7 @@ import org.hyperledger.besu.evm.fluent.SimpleWorld;
 import org.hyperledger.besu.evm.frame.MessageFrame;
 import org.hyperledger.besu.evm.tracing.OperationTracer;
 import org.hyperledger.besu.evm.worldstate.WorldUpdater;
+import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 public class Blockchain {
@@ -45,13 +46,6 @@ public class Blockchain {
     // Track blockchain state for validation
     private String previousHash = "0";
     private long blockNumber = 0;
-
-    private static final Path GENESIS_PATH = Path.of("src/main/resources/evm/genesis.json");
-    private static final Path STATE_PATH = Path.of("src/main/resources/evm/state.json");
-    private static final Path BLOCK_PERSISTENCE_DIR = Path.of("target/depchain-blocks");
-    private static final Path IST_COIN_ARTIFACT_PATH =
-        Path.of("src/main/java/pt/tecnico/depchain/evm/build/ISTCoin.json");
-    private static final String CONTRACT_ADDRESS = "0xd8b934580fcE35a11B58C6D73aDeE468a2833fa8";
 
     // Gson instance for JSON serialization/deserialization
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -389,7 +383,7 @@ public class Blockchain {
 
         // Client requests use a fixed public address. During bootstrap, CREATE may materialize
         // the contract at a deterministic derived address. Route calls to the deployed contract.
-        if (contractAccount == null && contractAddress.equalsIgnoreCase(CONTRACT_ADDRESS)) {
+        if (contractAccount == null && contractAddress.equalsIgnoreCase(Config.getContractAddress())) {
             String deployedIstCoin = deployedContracts.get("ISTCoin");
             if (deployedIstCoin != null && !deployedIstCoin.isEmpty()) {
                 Address deployedAddress = toEvmAddress(deployedIstCoin);
@@ -519,11 +513,11 @@ public class Blockchain {
     }
 
     private String loadIstCoinRuntimeCode() throws IOException {
-        if (!Files.exists(IST_COIN_ARTIFACT_PATH)) {
-            throw new IOException("ISTCoin artifact file not found: " + IST_COIN_ARTIFACT_PATH.toAbsolutePath());
+        if (!Files.exists(Config.getIstCoinArtifactPath())) {
+            throw new IOException("ISTCoin artifact file not found: " + Config.getIstCoinArtifactPath().toAbsolutePath());
         }
 
-        JsonObject root = gson.fromJson(Files.readString(IST_COIN_ARTIFACT_PATH), JsonObject.class);
+        JsonObject root = gson.fromJson(Files.readString(Config.getIstCoinArtifactPath()), JsonObject.class);
         if (root == null || !root.has("data")) {
             throw new IOException("Invalid ISTCoin artifact: missing data section");
         }
@@ -547,13 +541,13 @@ public class Blockchain {
     }
 
     private boolean loadState() {
-        if (!Files.exists(STATE_PATH)) {
+        if (!Files.exists(Config.getStatePath())) {
             System.err.println("[Blockchain] State file not found. Starting with a fresh state.");
             return false;
         }
 
         try {
-            String json = Files.readString(STATE_PATH);
+            String json = Files.readString(Config.getStatePath());
             JsonObject root = gson.fromJson(json, JsonObject.class);
             Map<String, Account> state = new HashMap<>();
             boolean hasUninitializedIstCoinSnapshot = false;
@@ -577,7 +571,7 @@ public class Blockchain {
                                 : null;
                         state.put(address, new ContractAccount(address, balance, nonce, code, storage));
 
-                        if (address.equalsIgnoreCase(CONTRACT_ADDRESS) && storage.isEmpty()) {
+                        if (address.equalsIgnoreCase(Config.getContractAddress()) && storage.isEmpty()) {
                             hasUninitializedIstCoinSnapshot = true;
                         }
                     } else {
@@ -628,12 +622,12 @@ public class Blockchain {
 
     private void initializeGenesisBlock(boolean stateLoaded) {
         try {
-            if (!Files.exists(GENESIS_PATH)) {
-                System.err.println("Genesis file not found at " + GENESIS_PATH.toAbsolutePath());
+            if (!Files.exists(Config.getGenesisPath())) {
+                System.err.println("Genesis file not found at " + Config.getGenesisPath().toAbsolutePath());
                 return;
             }
 
-            GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
+            GenesisBlock genesis = GenesisBlock.loadFromJson(Config.getGenesisPath());
             for (Map.Entry<String, Account> entry : genesis.getState().entrySet()) {
                 String logicalAddress = entry.getKey();
 
@@ -686,7 +680,7 @@ public class Blockchain {
 
     private void persistBlock(Block block) {
         try {
-            Files.createDirectories(BLOCK_PERSISTENCE_DIR);
+            Files.createDirectories(Config.getBlockchainPath());
 
             PersistedBlock persisted = new PersistedBlock();
             persisted.block_hash = block.getHash();
@@ -709,7 +703,7 @@ public class Blockchain {
                 persisted.state.put(address, accountState);
             }
 
-            Path filePath = BLOCK_PERSISTENCE_DIR.resolve("block-" + block.getNumber() + ".json");
+            Path filePath = Config.getBlockchainPath().resolve("block-" + block.getNumber() + ".json");
             Files.writeString(filePath, gson.toJson(persisted));
         } catch (IOException e) {
             System.err.println("Failed to persist block " + block.getNumber() + ": " + e.getMessage());
@@ -733,7 +727,7 @@ public class Blockchain {
         }
 
         try {
-            Files.writeString(STATE_PATH, gson.toJson(state));
+            Files.writeString(Config.getStatePath(), gson.toJson(state));
             System.out.println("[Blockchain] State persisted to file.");
         } catch (IOException e) {
             System.err.println("Failed to persist state: " + e.getMessage());

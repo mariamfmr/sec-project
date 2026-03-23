@@ -3,6 +3,7 @@ package pt.tecnico.depchain.hotstuff;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 /**
@@ -10,8 +11,6 @@ import pt.tecnico.depchain.membership.Membership;
  */
 public class HotStuffReplicaLauncher {
     private static HotStuffImpl hotStuffInstance;
-    private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys";
-    private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership";
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
@@ -23,21 +22,16 @@ public class HotStuffReplicaLauncher {
         int port = Integer.parseInt(args[1]);
 
         // Load membership information
-        String csvFile = MEMBERSHIP_PATH + "/membership.csv";
-        Membership.loadCsvFile(csvFile, false);
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
 
         // Load clients information
-        String clientsCsvFile = MEMBERSHIP_PATH + "/clients.csv";
-        Membership.loadCsvFile(clientsCsvFile, true);
+        Membership.loadCsvFile(Config.getClientsCsv(), true);
 
         // Load the KeyStore for replicas
-        String keyStorePath = KEYS_PATH + "/truststore.jks";
-        String keyStorePassword = "changeit";
-        Membership.loadKeyStore(keyStorePath, keyStorePassword);
+        Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
 
         // Load the KeyStore for clients
-        String clientKeyStorePath = KEYS_PATH + "/client_truststore.jks";
-        Membership.loadKeyStore(clientKeyStorePath, keyStorePassword);
+        Membership.loadKeyStore(Config.getKeysClientTruststorePath(), Config.getKeyTruststorePassword());
 
         // Retrieve private key and public key from the KeyStore
         PrivateKey privateKey = Membership.getPrivateKey(replicaId);
@@ -53,10 +47,8 @@ public class HotStuffReplicaLauncher {
         Membership.buildDHMacKeys(replicaId, privateKey);
 
         // Load threshold signature keys
-        String groupKeyPath = KEYS_PATH + "/threshold_group.key";
-        Membership.loadThresholdGroupKey(groupKeyPath);
-        String shareKeyPath = KEYS_PATH + "/threshold_share_" + replicaId + ".key";
-        Membership.loadThresholdKeyShare(replicaId, shareKeyPath);
+        Membership.loadThresholdGroupKey(Config.getThresholdGroupKeyPath());
+        Membership.loadThresholdKeyShare(replicaId, Config.getThresholdShareKeyPath(replicaId));
 
         // Create HotStuffImpl instance for this replica
         hotStuffInstance = new HotStuffImpl(replicaId, keyPair);

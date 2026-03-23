@@ -7,13 +7,13 @@ import java.nio.file.Path;
 import org.hyperledger.besu.datatypes.Address;
 import org.junit.jupiter.api.Test;
 
-class BlockchainGenesisStateTest {
+import pt.tecnico.depchain.membership.Config;
 
-    private static final Path GENESIS_PATH = Path.of("src/main/resources/evm/genesis.json");
+class BlockchainGenesisStateTest {
 
     @Test
     void genesisJson_loadsStateAndContractDeploymentTx() throws Exception {
-        GenesisBlock genesis = GenesisBlock.loadFromJson(GENESIS_PATH);
+        GenesisBlock genesis = GenesisBlock.loadFromJson(Config.getGenesisPath());
 
         assertNotNull(genesis);
         assertEquals(1, genesis.getTransactions().size(), "Expected one genesis transaction");

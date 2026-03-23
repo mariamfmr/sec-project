@@ -6,6 +6,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Scanner;
 
+import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 /**
@@ -13,9 +14,6 @@ import pt.tecnico.depchain.membership.Membership;
  * It initializes the client, connects to a replica, and allows the user to send commands.
  */
 public class ClientMain {
-    private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
-    private static final String KEYS_PATH = "src/main/java/pt/tecnico/depchain/keys/";
-    private static final String CONTRACT_ADDRESS = "0xd8b934580fcE35a11B58C6D73aDeE468a2833fa8";
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
@@ -26,10 +24,10 @@ public class ClientMain {
         String clientId = args[0];
 
         // Load membership and keys
-        Membership.loadCsvFile(MEMBERSHIP_PATH + "clients.csv", true);
-        Membership.loadCsvFile(MEMBERSHIP_PATH + "membership.csv", false);
-        Membership.loadKeyStore(KEYS_PATH + "client_truststore.jks", "changeit");
-        Membership.loadKeyStore(KEYS_PATH + "truststore.jks", "changeit");
+        Membership.loadCsvFile(Config.getClientsCsv(), true);
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
+        Membership.loadKeyStore(Config.getKeysClientTruststorePath(), Config.getKeyTruststorePassword());
+        Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
 
         PrivateKey sk = Membership.getPrivateKey(clientId);
         PublicKey pk = Membership.getPublicKey(clientId);
@@ -112,28 +110,28 @@ public class ClientMain {
 
         switch (option) {
             case 1:
-                System.out.println("[Client] Currency name: " + blockchainClient.name(CONTRACT_ADDRESS));
+                System.out.println("[Client] Currency name: " + blockchainClient.name(Config.getContractAddress()));
                 break;
             case 2:
-                System.out.println("[Client] Currency symbol: " + blockchainClient.symbol(CONTRACT_ADDRESS));
+                System.out.println("[Client] Currency symbol: " + blockchainClient.symbol(Config.getContractAddress()));
                 break;
             case 3:
-                System.out.println("[Client] Decimals: " + blockchainClient.decimals(CONTRACT_ADDRESS));
+                System.out.println("[Client] Decimals: " + blockchainClient.decimals(Config.getContractAddress()));
                 break;
             case 4:
-                System.out.println("[Client] Total supply: " + blockchainClient.totalSupply(CONTRACT_ADDRESS));
+                System.out.println("[Client] Total supply: " + blockchainClient.totalSupply(Config.getContractAddress()));
                 break;
             case 5:
                 System.out.print("Insert owner address: ");
                 String owner = scanner.nextLine().trim();
-                System.out.println("[Client] Balance of " + owner + ": " + blockchainClient.balanceOf(CONTRACT_ADDRESS, owner));
+                System.out.println("[Client] Balance of " + owner + ": " + blockchainClient.balanceOf(Config.getContractAddress(), owner));
                 break;
             case 6:
                 System.out.print("Insert receiver address: ");
                 String receiver = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
                 BigInteger amount = new BigInteger(scanner.nextLine().trim());
-                blockchainClient.transfer(CONTRACT_ADDRESS, receiver, amount);
+                blockchainClient.transfer(Config.getContractAddress(), receiver, amount);
                 System.out.println("[Client] Transfer request sent.");
                 break;
             case 7:
@@ -143,7 +141,7 @@ public class ClientMain {
                 String to = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
                 BigInteger value = new BigInteger(scanner.nextLine().trim());
-                blockchainClient.transferFrom(CONTRACT_ADDRESS, from, to, value);
+                blockchainClient.transferFrom(Config.getContractAddress(), from, to, value);
                 System.out.println("[Client] TransferFrom request sent.");
                 break;
             case 8:
@@ -151,7 +149,7 @@ public class ClientMain {
                 String spender = scanner.nextLine().trim();
                 System.out.print("Insert amount: ");
                 BigInteger val = new BigInteger(scanner.nextLine().trim());
-                blockchainClient.approve(CONTRACT_ADDRESS, spender, val);
+                blockchainClient.approve(Config.getContractAddress(), spender, val);
                 System.out.println("[Client] Approve request sent.");
                 break;
             case 9:
@@ -159,7 +157,7 @@ public class ClientMain {
                 String ownerAddress = scanner.nextLine().trim();
                 System.out.print("Insert spender address: ");
                 String spend = scanner.nextLine().trim();
-                System.out.println("[Client] Allowance: " + blockchainClient.allowance(CONTRACT_ADDRESS, ownerAddress, spend));
+                System.out.println("[Client] Allowance: " + blockchainClient.allowance(Config.getContractAddress(), ownerAddress, spend));
                 break;
             case 0:
                 System.out.println("[Client] Returning to main menu...");

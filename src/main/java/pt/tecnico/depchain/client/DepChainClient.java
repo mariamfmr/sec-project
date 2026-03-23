@@ -25,8 +25,6 @@ public class DepChainClient implements Closeable {
     private final Map<String, Integer> replyCounts = new HashMap<>();
     private final Map<String, List<ClientReply>> repliesByRequest = new HashMap<>();
 
-    private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
-
     public DepChainClient(String clientId, KeyPair keyPair) throws Exception {
         this.clientId = clientId;
         this.keyPair = keyPair;

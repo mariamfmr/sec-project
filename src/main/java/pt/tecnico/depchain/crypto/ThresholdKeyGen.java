@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import pt.tecnico.depchain.membership.Membership;
+import pt.tecnico.depchain.membership.Config;
 import threshsig.GroupKey;
 import threshsig.KeyShare;
 
@@ -12,13 +13,9 @@ import threshsig.KeyShare;
  * Reads the replica list from membership.csv.
  */
 public class ThresholdKeyGen {
-    private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership";
-    private static final String CSV = MEMBERSHIP_PATH + "/membership.csv";
 
     public static void main(String[] args) throws Exception {
-        String keyDir = args.length > 0 ? args[0] : "src/main/java/pt/tecnico/depchain/keys";
-
-        Membership.loadCsvFile(CSV, false);
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
 
         List<String> members = new ArrayList<>(Membership.getReplicaMembersPorts().keySet());
         Collections.sort(members);
@@ -32,15 +29,13 @@ public class ThresholdKeyGen {
         Object[] keys = ThresholdCrypto.generateKeys(k, n);
         GroupKey groupKey = (GroupKey)keys[0];
 
-        String groupKeyPath = keyDir + "/threshold_group.key";
-        ThresholdCrypto.saveGroupKey(groupKey, groupKeyPath);
-        System.out.println("Written group key → " + groupKeyPath);
+        ThresholdCrypto.saveGroupKey(groupKey, Config.getThresholdGroupKeyPath());
+        System.out.println("Written group key → " + Config.getThresholdGroupKeyPath());
 
         for (int i = 0; i < n; i++) {
             KeyShare share = (KeyShare)keys[i + 1];
-            String sharePath = keyDir + "/threshold_share_" + members.get(i) + ".key";
-            ThresholdCrypto.saveKeyShare(share, sharePath);
-            System.out.println("Written key share → " + sharePath);
+            ThresholdCrypto.saveKeyShare(share, Config.getThresholdShareKeyPath(members.get(i)));
+            System.out.println("Written key share → " + Config.getThresholdShareKeyPath(members.get(i)));
         }
 
         System.out.println("Done. k=" + k + " n=" + n);

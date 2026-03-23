@@ -16,8 +16,7 @@ public abstract class Transaction implements Serializable {
     private byte[] signature;
 
     public static String RETURN = "RETURN";
-    public static String REVERT = "REVERT"; // When revert state changes and returns an error message.
-
+    public static String REVERT = "REVERT"; 
 
     public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce) {
         this.from = from;
