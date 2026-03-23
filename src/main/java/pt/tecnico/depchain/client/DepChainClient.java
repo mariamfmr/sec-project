@@ -6,6 +6,7 @@ import java.net.DatagramSocket;
 import java.security.KeyPair;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ public class DepChainClient implements Closeable {
     private final KeyPair keyPair;
     private final AuthenticatedPerfectLink apl;
     private final Map<String, Integer> replyCounts = new HashMap<>();
+    private final Map<String, List<ClientReply>> repliesByRequest = new HashMap<>();
 
     private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
 
@@ -31,8 +33,11 @@ public class DepChainClient implements Closeable {
         this.apl = AuthenticatedPerfectLink.createDefault();
     }
 
-    private synchronized void trackReply(String requestId) {
+    private synchronized void trackReply(ClientReply reply) {
+        String requestId = reply.getRequestId();
         replyCounts.put(requestId, replyCounts.getOrDefault(requestId, 0) + 1);
+        repliesByRequest.computeIfAbsent(requestId, k -> new ArrayList<>()).add(reply);
+        notifyAll();
     }
 
     private synchronized int getReplyCount(String requestId) {
@@ -53,7 +58,7 @@ public class DepChainClient implements Closeable {
                         synchronized (System.out) {
                             System.out.println("\n[CLIENT] Received valid reply: " + reply);
                         }
-                        trackReply(reply.getRequestId());
+                        trackReply(reply);
                     } else {
                         synchronized (System.out) {
                             System.err.println("\n[CLIENT] Received invalid reply: " + reply);
@@ -121,6 +126,41 @@ public class DepChainClient implements Closeable {
         } else {
             throw new Exception("[CLIENT] Timeout waiting for f + 1 replies.");
         }
+    }
+
+    public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception {
+        long startTime = System.currentTimeMillis();
+        synchronized (this) {
+            while (System.currentTimeMillis() - startTime < timeoutMs) {
+                ClientReply best = getBestReplyForRequest(requestId);
+                if (best != null) {
+                    return best;
+                }
+                this.wait(100);
+            }
+        }
+        throw new Exception("[CLIENT] Timeout waiting for reply payload for request " + requestId);
+    }
+
+    private ClientReply getBestReplyForRequest(String requestId) {
+        List<ClientReply> replies = repliesByRequest.get(requestId);
+        if (replies == null || replies.isEmpty()) {
+            return null;
+        }
+
+        for (ClientReply reply : replies) {
+            if (reply.isExecuted() && "RETURN".equals(reply.getOpcode()) && reply.getReturnData() != null) {
+                return reply;
+            }
+        }
+
+        for (ClientReply reply : replies) {
+            if (reply.isExecuted() && "RETURN".equals(reply.getOpcode())) {
+                return reply;
+            }
+        }
+
+        return replies.get(0);
     }
 
     @Override

@@ -70,27 +70,24 @@ public class BlockchainClient implements Closeable {
 
     // ------------------------------- CONTRACT TRANSACTIONS -------------------------------
     public String name(String contractAddress) {
-        return callContractFunction(contractAddress, "06fdde03", List.of());
+        return decodeAbiString(callContractFunction(contractAddress, "06fdde03", List.of()));
     }
 
     public String symbol(String contractAddress) {
-        return callContractFunction(contractAddress, "95d89b41", List.of());
+        return decodeAbiString(callContractFunction(contractAddress, "95d89b41", List.of()));
     }
 
     public BigInteger decimals(String contractAddress) {
-        String result = callContractFunction(contractAddress, "313ce567", List.of());
-        return result != null ? new BigInteger(result) : null;
+        return decodeAbiUint256(callContractFunction(contractAddress, "313ce567", List.of()));
     }
 
     public BigInteger totalSupply(String contractAddress) {
-        String result = callContractFunction(contractAddress, "18160ddd", List.of());
-        return result != null ? new BigInteger(result) : null;
+        return decodeAbiUint256(callContractFunction(contractAddress, "18160ddd", List.of()));
     }
 
     public BigInteger balanceOf(String contractAddress, String owner) {
         String paddedOwner = padHexStringTo256Bit(owner);
-        String result = callContractFunction(contractAddress, "70a08231", List.of(paddedOwner));
-        return result != null ? new BigInteger(result) : null;
+        return decodeAbiUint256(callContractFunction(contractAddress, "70a08231", List.of(paddedOwner)));
     }
 
     public void transfer(String contractAddress, String receiver, BigInteger amount) {
@@ -116,8 +113,7 @@ public class BlockchainClient implements Closeable {
     public BigInteger allowance(String contractAddress, String owner, String spender) {
         String paddedOwner = padHexStringTo256Bit(owner);
         String paddedSpender = padHexStringTo256Bit(spender);
-        String result = callContractFunction(contractAddress, "dd62ed3e", List.of(paddedOwner, paddedSpender));
-        return result != null ? new BigInteger(result) : null;
+        return decodeAbiUint256(callContractFunction(contractAddress, "dd62ed3e", List.of(paddedOwner, paddedSpender)));
     }
 
     // ------------------------------- CONTRACT FUNCTION HELPERS -------------------------------
@@ -134,7 +130,11 @@ public class BlockchainClient implements Closeable {
             String encodedTransaction = ClientRequest.encodeTransaction(transaction);
             String requestId = depChainClient.append(encodedTransaction, 15_000);
             System.out.println("[BlockchainClient] Contract call request sent. Request ID: " + requestId);
-            return null; // For now, assume result handling is elsewhere
+            ClientReply reply = depChainClient.awaitReply(requestId, 15_000);
+            if (!reply.isExecuted() || !Transaction.RETURN.equals(reply.getOpcode())) {
+                return null;
+            }
+            return reply.getReturnData();
         } catch (Exception e) {
             System.err.println("[BlockchainClient] Error creating ContractTransaction: " + e.getMessage());
             return null;
@@ -172,6 +172,61 @@ public class BlockchainClient implements Closeable {
             hexString = hexString.substring(2);
         }
         return "0".repeat(64 - hexString.length()) + hexString;
+    }
+
+    private BigInteger decodeAbiUint256(String abiReturnHex) {
+        if (abiReturnHex == null || abiReturnHex.isEmpty()) {
+            return null;
+        }
+
+        String hex = stripHexPrefix(abiReturnHex);
+        if (hex.isEmpty()) {
+            return null;
+        }
+
+        if (hex.length() < 64) {
+            return new BigInteger(hex, 16);
+        }
+
+        String word = hex.substring(hex.length() - 64);
+        return new BigInteger(word, 16);
+    }
+
+    private String decodeAbiString(String abiReturnHex) {
+        if (abiReturnHex == null || abiReturnHex.isEmpty()) {
+            return null;
+        }
+
+        String hex = stripHexPrefix(abiReturnHex);
+        if (hex.length() < 128) {
+            return null;
+        }
+
+        try {
+            int lengthIndex = 64;
+            int length = new BigInteger(hex.substring(lengthIndex, lengthIndex + 64), 16).intValueExact();
+            int dataStart = 128;
+            int dataEnd = dataStart + (length * 2);
+            if (dataEnd > hex.length()) {
+                return null;
+            }
+
+            byte[] bytes = new byte[length];
+            for (int i = 0; i < length; i++) {
+                int idx = dataStart + (i * 2);
+                bytes[i] = (byte) Integer.parseInt(hex.substring(idx, idx + 2), 16);
+            }
+            return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String stripHexPrefix(String hex) {
+        if (hex == null) {
+            return "";
+        }
+        return (hex.startsWith("0x") || hex.startsWith("0X")) ? hex.substring(2) : hex;
     }
 
     @Override

@@ -50,7 +50,22 @@ public class GenesisBlock extends Block {
             JsonObject accountJson = entry.getValue().getAsJsonObject();
             BigInteger balance = new BigInteger(accountJson.get("balance").getAsString());
             long nonce = accountJson.has("nonce") ? accountJson.get("nonce").getAsLong() : 0L;
-            state.put(address, new Account(address, balance, nonce));
+
+            // Preserve contract accounts so callers can attach runtime bytecode and storage.
+            if (accountJson.has("storage") && accountJson.get("storage").isJsonObject()) {
+                Map<String, String> storage = new HashMap<>();
+                JsonObject storageJson = accountJson.getAsJsonObject("storage");
+                for (Map.Entry<String, JsonElement> storageEntry : storageJson.entrySet()) {
+                    storage.put(storageEntry.getKey(), storageEntry.getValue().getAsString());
+                }
+                String code =
+                    accountJson.has("code") && !accountJson.get("code").isJsonNull()
+                        ? accountJson.get("code").getAsString()
+                        : null;
+                state.put(address, new ContractAccount(address, balance, nonce, code, storage));
+            } else {
+                state.put(address, new Account(address, balance, nonce));
+            }
         }
 
         List<Transaction> transactions = new ArrayList<>();
