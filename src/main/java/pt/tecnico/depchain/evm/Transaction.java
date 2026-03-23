@@ -13,18 +13,24 @@ public abstract class Transaction implements Serializable {
     private long gasLimit;
     private long gasPrice;
     private final long nonce;    // prevent replay attacks
+    private final boolean genesisTransaction;
     private byte[] signature;
 
     public static String RETURN = "RETURN";
     public static String REVERT = "REVERT"; 
 
     public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce) {
+        this(from, to, value, gasLimit, gasPrice, nonce, false);
+    }
+
+    protected Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce, boolean genesisTransaction) {
         this.from = from;
         this.to = to;
         this.value = value;
         this.gasLimit = gasLimit;
         this.gasPrice = gasPrice;
         this.nonce = nonce;
+        this.genesisTransaction = genesisTransaction;
     }
 
     public String getFrom() {
@@ -49,6 +55,10 @@ public abstract class Transaction implements Serializable {
 
     public long getNonce() {
         return nonce;
+    }
+
+    public boolean isGenesisTransaction() {
+        return genesisTransaction;
     }
 
     public abstract String getInput();
@@ -87,6 +97,7 @@ public abstract class Transaction implements Serializable {
     }
 
     protected byte[] getSigningBytes() {
+        String normalizedInput = normalizeHex(getInput());
         String data = String.join("|",
             from == null ? "" : from,
             to == null ? "" : to,
@@ -94,9 +105,16 @@ public abstract class Transaction implements Serializable {
             String.valueOf(gasLimit),
             String.valueOf(gasPrice),
             String.valueOf(nonce),
-            getInput() == null ? "" : getInput()
+            normalizedInput
         );
         return data.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String normalizeHex(String hex) {
+        if (hex == null || hex.isEmpty()) {
+            return "0x";
+        }
+        return (hex.startsWith("0x") || hex.startsWith("0X")) ? hex : "0x" + hex;
     }
 
     @Override
@@ -104,6 +122,7 @@ public abstract class Transaction implements Serializable {
         return "Tx[from=" + from +
             ", to=" + to +
             ", value=" + value +
-            ", nonce=" + nonce + "]";
+            ", nonce=" + nonce +
+            ", genesis=" + genesisTransaction + "]";
     }
 }

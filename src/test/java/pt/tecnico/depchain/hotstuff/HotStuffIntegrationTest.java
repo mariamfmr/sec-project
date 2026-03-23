@@ -26,7 +26,8 @@ class HotStuffIntegrationTest {
     // Loads membership, keystore material, and threshold keys used by all integration tests.
     @BeforeAll
     static void setupMembership() throws Exception {
-        Membership.loadCsvFile(Config.getClientsCsv(), false);
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
+        Membership.loadCsvFile(Config.getClientsCsv(), true);
         Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
         for (String id : IDS) {
             Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));

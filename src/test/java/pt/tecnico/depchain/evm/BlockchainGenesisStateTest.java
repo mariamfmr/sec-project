@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.math.BigInteger;
 import java.nio.file.Path;
 import org.hyperledger.besu.datatypes.Address;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import pt.tecnico.depchain.membership.Config;
+import pt.tecnico.depchain.membership.Membership;
 
 class BlockchainGenesisStateTest {
 
@@ -47,6 +49,20 @@ class BlockchainGenesisStateTest {
                 "ISTCoin deployment address should match sender=0xA1 and nonce=0 derivation");
     }
 
+    @BeforeAll
+    static void setupMembership() throws Exception {
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
+        Membership.loadCsvFile(Config.getClientsCsv(), true);
+        Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
+        Membership.loadKeyStore(Config.getKeysClientTruststorePath(), Config.getKeyTruststorePassword());
+        for (String id : new String[] {"replica1", "replica2", "replica3", "replica4"}) {
+            Membership.buildDHMacKeys(id, Membership.getPrivateKey(id));
+        }
+        Membership.loadThresholdGroupKey(Config.getKeysPath() + "/threshold_group.key");
+        for (String id : new String[] {"replica1", "replica2", "replica3", "replica4"}) {
+            Membership.loadThresholdKeyShare(id, Config.getKeysPath() + "/threshold_share_" + id + ".key");
+        }
+    }
     @Test
     void applyCommittedBlock_contractCallAfterGenesis_succeedsAndIncrementsSenderNonce() {
         Blockchain blockchain = new Blockchain("replica1");

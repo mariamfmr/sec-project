@@ -19,7 +19,7 @@ public class TxResult implements Serializable {
         this.executed = executed;
         this.returnData = returnData;
         this.opcode = opcode;
-        this.signature = sign(privKey);
+        this.signature = privKey == null ? null : sign(privKey);
     }
 
     public TxResult(Transaction transaction, boolean executed, String returnData, String opcode, byte[] signature) {
@@ -42,11 +42,14 @@ public class TxResult implements Serializable {
 
     public boolean verifySignature(PublicKey pubKey) {
         try {
+            if (pubKey == null || signature == null) {
+                return false;
+            }
             // Serialize the fields to create the data to be verified
             byte[] data = CryptoUtils.serializeObject(new Object[]{transaction, executed, returnData, opcode});
             return CryptoUtils.verify(data, signature, pubKey);
         } catch (Exception e) {
-            throw new RuntimeException("Failed to verify signature", e);
+            return false;
         }
     }
 

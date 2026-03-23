@@ -185,9 +185,7 @@ public class Blockchain {
         try {
             MutableAccount senderAccount = requireAccount(tx.getFrom());
             long senderNonceBeforeExecution = senderAccount.getNonce();
-            if (!genesis) {
-                senderAccount.setNonce(senderNonceBeforeExecution + 1);
-            }
+            senderAccount.setNonce(senderNonceBeforeExecution + 1);
 
             BigInteger senderBalance = getDepCoinBalance(tx.getFrom());
             long maxPossibleFee = tx.maxFee();
@@ -268,21 +266,30 @@ public class Blockchain {
             System.err.println("Transaction failed: " + e.getMessage());
         }
 
-        return new TxResult(tx, executed, returnData, opcode, Membership.getPrivateKey(getId()));
+        return genesis
+            ? new TxResult(tx, executed, returnData, opcode, (byte[]) null)
+            : new TxResult(tx, executed, returnData, opcode, Membership.getPrivateKey(getId()));
     }
 
     public boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {
         try {
             if (!genesisBootstrap) {
-                String clientId = Membership.getClientIdFromAddress(tx.getFrom());
-                if (clientId == null) {
-                    System.err.println("Unknown client address: " + tx.getFrom());
-                    return false;
-                }
-                PublicKey senderPublicKey = Membership.getPublicKey(clientId); // 0xA1 em vez de client1
-                if (senderPublicKey == null || !tx.verifySignature(senderPublicKey)) {
-                    System.err.println("Invalid signature for transaction sender: " + tx.getFrom());
-                    return false;
+                if (tx.getSignature() == null) {
+                    if (!tx.isGenesisTransaction() || !hasAccount(tx.getFrom())) {
+                        System.err.println("Unsigned transaction not allowed for sender: " + tx.getFrom());
+                        return false;
+                    }
+                } else {
+                    String clientId = Membership.getClientIdFromAddress(tx.getFrom());
+                    if (clientId == null) {
+                        System.err.println("Unknown client address: " + tx.getFrom());
+                        return false;
+                    }
+                    PublicKey senderPublicKey = Membership.getPublicKey(clientId);
+                    if (senderPublicKey == null || !tx.verifySignature(senderPublicKey)) {
+                        System.err.println("Invalid signature for transaction sender: " + tx.getFrom());
+                        return false;
+                    }
                 }
             }
 
@@ -670,6 +677,13 @@ public class Blockchain {
                         }
                     }
                 }
+            }
+
+            if (chain.isEmpty()) {
+                Block genesisBlock = genesis.GenesisToBlock();
+                chain.add(genesisBlock);
+                previousHash = genesisBlock.getHash();
+                blockNumber = genesisBlock.getNumber() + 1;
             }
 
             System.out.println("Genesis block loaded with " + genesis.getState().size() + " accounts.");
