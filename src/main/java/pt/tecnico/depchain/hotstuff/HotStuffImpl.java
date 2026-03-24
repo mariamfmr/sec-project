@@ -1316,15 +1316,18 @@ public class HotStuffImpl {
         Block lastBlock = chain.isEmpty() ? null : chain.get(chain.size() - 1);
         String previousHash = lastBlock != null ? lastBlock.getHash() : "0";
 
-        // Get pending txs sorted by gas price (descending)
+        // Get pending transactions
         List<Transaction> candidates = mempool.getPending();
-        candidates.sort(Comparator.comparingLong(Transaction::getGasPrice).reversed());
+
+        // Sort transactions deterministically using the same comparator as isLeaderProposalValid
+        candidates.sort(this::deterministicTxComparator);
         System.out.println("[buildBlockFromMempool] candidates: " + candidates);
 
-        // Select valid transactions while enforcing per-sender nonce order and block gas cap.
+        // Select valid transactions while enforcing per-sender nonce order and block gas cap
         Map<String, Long> expectedNonces = new HashMap<>();
         List<Transaction> selected = new ArrayList<>();
         long selectedGasLimit = 0L; // TODO
+
         for (Transaction tx : candidates) {
             long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
             if (tx.getNonce() != expectedNonce) {
@@ -1343,7 +1346,7 @@ public class HotStuffImpl {
                 selectedGasLimit += txGasLimit;
                 expectedNonces.put(tx.getFrom(), expectedNonce + 1);
                 System.out.println("[buildBlockFromMempool] Selected tx from " + tx.getFrom() + " with nonce " + tx.getNonce() +
-                                   " and gas price " + tx.getGasPrice());
+                               " and gas price " + tx.getGasPrice());
             }
         }
 
@@ -1356,8 +1359,8 @@ public class HotStuffImpl {
         String blockHash = String.valueOf((blockNumber + previousHash + selected.toString()).hashCode());
         Block block = new Block(blockNumber, blockHash, previousHash, selected);
         System.out.println("[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() +
-                           " txs from mempool (gasLimit=" + selectedGasLimit + "/" +
-                           LEADER_MAX_BLOCK_GAS_LIMIT + ")");
+                       " txs from mempool (gasLimit=" + selectedGasLimit + "/" +
+                       LEADER_MAX_BLOCK_GAS_LIMIT + ")");
         return block;
     }
 

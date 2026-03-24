@@ -48,7 +48,7 @@ public class ClientMain {
 
             while (true) {
                 Thread.sleep(100); 
-                printMenu();
+                printMenu(clientId);
                 System.out.print("$ Select an option: ");
                 String option = scanner.nextLine().trim();
 
@@ -68,8 +68,9 @@ public class ClientMain {
         }
     }
 
-    private static void printMenu() {
+    private static void printMenu(String clientId) {
         System.out.println("=================================== Depchain ===============================");
+        System.out.println("[" + clientId + "]");
         System.out.println("> Transactions:");
         System.out.println("    1 - Transfer (DepCoin)");
         System.out.println("> Contracts:");
