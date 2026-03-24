@@ -34,7 +34,7 @@ public class DepChainClient implements Closeable {
         this.apl = AuthenticatedPerfectLink.createDefault();
     }
 
-    private synchronized void trackReply(ClientReply reply) {
+    protected synchronized void trackReply(ClientReply reply) {
         String requestId = reply.getRequestId();
         replyCounts.put(requestId, replyCounts.getOrDefault(requestId, 0) + 1);
         repliesByRequest.computeIfAbsent(requestId, k -> new ArrayList<>()).add(reply);
@@ -95,52 +95,66 @@ public class DepChainClient implements Closeable {
 
         byte[] payload = CryptoUtils.serializeObject(req);
 
-        // Send the request to all replicas using APL 
+        // Send the request to all replicas using APL
         for (String replicaId : Membership.getReplicaMembersPorts().keySet()) {
             String host = Membership.getHost(replicaId);
             int port = Membership.getPort(replicaId);
 
             try {
-                AuthenticatedPerfectLink.sendWithAck(host, port, payload, clientId, keyPair.getPrivate(), (int)timeoutMs);
+                AuthenticatedPerfectLink.sendWithAck(host, port, payload, clientId, keyPair.getPrivate(), (int) timeoutMs);
                 System.out.println("[CLIENT] Request sent to replica: " + host + ":" + port);
             } catch (Exception e) {
                 System.err.println("[CLIENT] Failed to send request to replica " + replicaId + ": " + e.getMessage());
             }
         }
 
-        // Wait for f + 1 replies
-        int f = (Membership.getReplicaMembersPorts().size() - 1) / 3; // TODO 
-        int requiredReplies = f + 1;
-        int receivedReplies = 0;
+        // Wait for f + 1 matching replies using awaitReply
+        ClientReply reply = awaitReply(req.getRequestId(), timeoutMs);
 
-        long startTime = System.currentTimeMillis();
-        synchronized (this) {
-            while (receivedReplies < requiredReplies && System.currentTimeMillis() - startTime < timeoutMs) {
-                this.wait(100);  // Wait for replies to arrive
-                receivedReplies = getReplyCount(req.getRequestId());
-            }
-        }
-
-        if (receivedReplies >= requiredReplies) {
-            System.out.println("[CLIENT] Received f + 1 replies. Request committed.");
-            return req.getRequestId();
-        } else {
-            throw new Exception("[CLIENT] Timeout waiting for f + 1 replies.");
-        }
+        // Return the request ID if the request is committed
+        System.out.println("[CLIENT] Received f + 1 matching replies. Request committed.");
+        return req.getRequestId();
     }
 
-    public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception {
-        long startTime = System.currentTimeMillis();
-        synchronized (this) {
-            while (System.currentTimeMillis() - startTime < timeoutMs) {
-                ClientReply best = getBestReplyForRequest(requestId);
-                if (best != null) {
-                    return best;
+public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception {
+    long startTime = System.currentTimeMillis();
+    synchronized (this) {
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            Map<String, Integer> replyCounts = countMatchingReplies(requestId);
+            for (Map.Entry<String, Integer> entry : replyCounts.entrySet()) {
+                // Handle null returnData as a valid value
+                String returnData = entry.getKey();
+                if (entry.getValue() >= getRequiredReplies()) {
+                    // Find the matching reply and return it
+                    for (ClientReply reply : repliesByRequest.get(requestId)) {
+                        if ((returnData == null && reply.getReturnData() == null) ||
+                            (returnData != null && returnData.equals(reply.getReturnData()))) {
+                            return reply;
+                        }
+                    }
                 }
-                this.wait(100);
+            }
+            this.wait(100); // Wait for more replies
+        }
+    }
+    throw new Exception("[CLIENT] Timeout waiting for f+1 matching replies for request " + requestId);
+}
+    private Map<String, Integer> countMatchingReplies(String requestId) {
+        Map<String, Integer> replyCounts = new HashMap<>();
+        List<ClientReply> replies = repliesByRequest.get(requestId);
+        if (replies != null) {
+            for (ClientReply reply : replies) {
+                if (reply.isExecuted()) { // TODO , necessary?
+                    replyCounts.put(reply.getReturnData(), replyCounts.getOrDefault(reply.getReturnData(), 0) + 1);
+                }
             }
         }
-        throw new Exception("[CLIENT] Timeout waiting for reply payload for request " + requestId);
+        return replyCounts;
+    }
+
+    private int getRequiredReplies() {
+        int f = (Membership.getReplicaMembersPorts().size() - 1) / 3;
+        return f + 1;
     }
 
     private ClientReply getBestReplyForRequest(String requestId) {
