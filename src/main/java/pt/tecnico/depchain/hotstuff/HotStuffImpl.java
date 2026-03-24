@@ -1324,7 +1324,7 @@ public class HotStuffImpl {
         // Select valid transactions while enforcing per-sender nonce order and block gas cap.
         Map<String, Long> expectedNonces = new HashMap<>();
         List<Transaction> selected = new ArrayList<>();
-        long selectedGasLimit = 0L;
+        long selectedGasLimit = 0L; // TODO
         for (Transaction tx : candidates) {
             long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
             if (tx.getNonce() != expectedNonce) {
@@ -1361,7 +1361,21 @@ public class HotStuffImpl {
         return block;
     }
 
-    private String encodeBlockCommand(Block block, List<ClientRequest> requests) {
+    // Deterministic transaction comparator
+    private int deterministicTxComparator(Transaction tx1, Transaction tx2) {
+        // Primary: Ascending nonce
+        int nonceComparison = Long.compare(tx1.getNonce(), tx2.getNonce());
+        if (nonceComparison != 0) return nonceComparison;
+
+        // Secondary: Descending gas price
+        int gasPriceComparison = Long.compare(tx2.getGasLimit(), tx1.getGasLimit()); // TODO (deveria ser gasused)
+        if (gasPriceComparison != 0) return gasPriceComparison;
+
+        // Tertiary: Lexicographical order of 'from' address
+        return tx1.getFrom().compareTo(tx2.getFrom());
+    }
+
+    public String encodeBlockCommand(Block block, List<ClientRequest> requests) {
         JsonObject payload = new JsonObject();
         payload.add("block", gson.toJsonTree(block));
 
@@ -1379,7 +1393,7 @@ public class HotStuffImpl {
         return BLOCK_CMD_PREFIX + b64;
     }
 
-    private JsonObject decodeBlockCommand(String encoded) {
+    public JsonObject decodeBlockCommand(String encoded) {
         try {
             if (encoded == null || !encoded.startsWith(BLOCK_CMD_PREFIX)) {
                 return null;
@@ -1392,7 +1406,7 @@ public class HotStuffImpl {
         }
     }
 
-    private Block extractBlock(JsonObject payload) {
+    public Block extractBlock(JsonObject payload) {
         try {
             if (payload == null || !payload.has("block")) {
                 System.err.println("[extractBlock] Block command payload missing 'block' field");
@@ -1405,7 +1419,7 @@ public class HotStuffImpl {
         }
     }
 
-    private boolean isLeaderProposalValid(Block block) {
+    public boolean isLeaderProposalValid(Block block) {
         if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
             System.out.println("[REPLICA" + id + "] Block is empty");
             return false;
@@ -1413,6 +1427,17 @@ public class HotStuffImpl {
 
         // This ensures all replicas validate identically
         Map<String, Long> tempNonces = new HashMap<>();
+        List<Transaction> transactions = block.getTransactions();
+
+        // Reorder transactions deterministically
+        List<Transaction> reorderedTransactions = new ArrayList<>(transactions);
+        reorderedTransactions.sort(this::deterministicTxComparator);
+
+        // Check if the leader's order matches the deterministic order
+        if (!transactions.equals(reorderedTransactions)) {
+            System.err.println("[REPLICA" + id + "] Leader proposed invalid transaction order");
+            return false;
+        }
 
         for (Transaction candidate : block.getTransactions()) {
 

@@ -2,6 +2,7 @@ package pt.tecnico.depchain.hotstuff;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.gson.JsonObject;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -12,6 +13,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
+
+import pt.tecnico.depchain.evm.Block;
+import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.evm.ExternalTransaction;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class HotStuffIntegrationTest { 
@@ -375,5 +380,87 @@ class HotStuffIntegrationTest {
         Thread.sleep(200);
         assertTrue(r2.getLedger().isEmpty(), "replica2 must reject a PREPARE with a null node");
         r2.shutdown();
+    }
+
+    @Test
+    @Order(10)
+    void replicasRejectBadlyOrderedBlockFromByzantineLeader() throws Exception {
+        HotStuffImpl r1 = startReplica("replica1", ports[0]);
+        HotStuffImpl r2 = startReplica("replica2", ports[1]);
+        HotStuffImpl r3 = startReplica("replica3", ports[2]);
+        HotStuffImpl r4 = startReplica("replica4", ports[3]);
+        List<HotStuffImpl> replicas = List.of(r1, r2, r3, r4);
+
+        // Create two transactions with the same sender but out of order
+        Transaction tx1 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L); // Nonce = 0
+        Transaction tx2 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 2000L, 21_000L, 1L, 1L); // Nonce = 1
+
+        // Byzantine leader (replica1) creates a block with transactions in the wrong order (tx2 before tx1)
+        List<Transaction> badlyOrderedTxs = List.of(tx2, tx1);
+
+        // Extract the previous block from the ledger
+        Block prev = null;
+        if (!r1.getLedger().isEmpty()) {
+            Node lastNode = r1.getLedger().get(r1.getLedger().size() - 1);
+            JsonObject decodedCommand = r1.decodeBlockCommand(lastNode.getCommand());
+            prev = r1.extractBlock(decodedCommand);
+        }
+        String previousHash = prev != null ? prev.getHash() : "0";
+
+        Block invalidBlock = new Block(1L, "block-1-invalid-order", previousHash, badlyOrderedTxs);
+
+        // Replica1 (leader) proposes the block
+        System.out.println("[LEADER replica1] Proposing block with invalid transaction order: " + badlyOrderedTxs);
+
+        // Replicas validate the block
+        boolean isValidReplica2 = r2.isLeaderProposalValid(invalidBlock);
+        boolean isValidReplica3 = r3.isLeaderProposalValid(invalidBlock);
+        boolean isValidReplica4 = r4.isLeaderProposalValid(invalidBlock);
+
+        // Assert that all replicas reject the block
+        assertFalse(isValidReplica2, "Replica2 should reject the block with invalid transaction order");
+        assertFalse(isValidReplica3, "Replica3 should reject the block with invalid transaction order");
+        assertFalse(isValidReplica4, "Replica4 should reject the block with invalid transaction order");
+    }
+
+    @Test
+    @Order(11)
+    void replicasRejectBlockWithSameNonceButWronglySortedGasLimit() throws Exception {
+        HotStuffImpl r1 = startReplica("replica1", ports[0]);
+        HotStuffImpl r2 = startReplica("replica2", ports[1]);
+        HotStuffImpl r3 = startReplica("replica3", ports[2]);
+        HotStuffImpl r4 = startReplica("replica4", ports[3]);
+        List<HotStuffImpl> replicas = List.of(r1, r2, r3, r4);
+
+        // Create two transactions with the same sender and nonce but different gas limits
+        Transaction tx1 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L); // Gas limit = 21,000
+        Transaction tx2 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 1000L, 30_000L, 1L, 0L); // Gas limit = 30,000
+
+        // Byzantine leader (replica1) creates a block with transactions in the wrong order (tx1 before tx2)
+        List<Transaction> badlyOrderedTxs = List.of(tx1, tx2);
+
+        // Extract the previous block from the ledger
+        Block prev = null;
+        if (!r1.getLedger().isEmpty()) {
+            Node lastNode = r1.getLedger().get(r1.getLedger().size() - 1);
+            JsonObject decodedCommand = r1.decodeBlockCommand(lastNode.getCommand());
+            prev = r1.extractBlock(decodedCommand);
+        }
+        String previousHash = prev != null ? prev.getHash() : "0";
+
+        Block invalidBlock = new Block(1L, "block-1-invalid-gaslimit-order", previousHash, badlyOrderedTxs);
+
+        // Replica1 (leader) proposes the block
+        System.out.println("[LEADER replica1] Proposing block with invalid gas limit order: " + badlyOrderedTxs);
+
+        // Replicas validate the block
+        boolean isValidReplica2 = r2.isLeaderProposalValid(invalidBlock);
+        boolean isValidReplica3 = r3.isLeaderProposalValid(invalidBlock);
+        boolean isValidReplica4 = r4.isLeaderProposalValid(invalidBlock);
+
+        // Assert that all replicas reject the block
+        assertFalse(isValidReplica2, "Replica2 should reject the block with invalid gas limit order");
+        assertFalse(isValidReplica3, "Replica3 should reject the block with invalid gas limit order");
+        assertFalse(isValidReplica4, "Replica4 should reject the block with invalid gas limit order");
     }
 }
