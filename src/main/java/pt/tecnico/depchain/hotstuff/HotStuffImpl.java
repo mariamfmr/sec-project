@@ -1375,7 +1375,7 @@ public class HotStuffImpl {
         return tx1.getFrom().compareTo(tx2.getFrom());
     }
 
-    public String encodeBlockCommand(Block block, List<ClientRequest> requests) {
+    protected String encodeBlockCommand(Block block, List<ClientRequest> requests) {
         JsonObject payload = new JsonObject();
         payload.add("block", gson.toJsonTree(block));
 
@@ -1393,7 +1393,7 @@ public class HotStuffImpl {
         return BLOCK_CMD_PREFIX + b64;
     }
 
-    public JsonObject decodeBlockCommand(String encoded) {
+    protected JsonObject decodeBlockCommand(String encoded) {
         try {
             if (encoded == null || !encoded.startsWith(BLOCK_CMD_PREFIX)) {
                 return null;
@@ -1406,7 +1406,7 @@ public class HotStuffImpl {
         }
     }
 
-    public Block extractBlock(JsonObject payload) {
+    protected Block extractBlock(JsonObject payload) {
         try {
             if (payload == null || !payload.has("block")) {
                 System.err.println("[extractBlock] Block command payload missing 'block' field");
@@ -1419,7 +1419,7 @@ public class HotStuffImpl {
         }
     }
 
-    public boolean isLeaderProposalValid(Block block) {
+    protected boolean isLeaderProposalValid(Block block) {
         if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
             System.out.println("[REPLICA" + id + "] Block is empty");
             return false;
