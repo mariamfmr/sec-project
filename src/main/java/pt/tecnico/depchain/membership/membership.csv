@@ -1,4 +1,4 @@
-replica1,localhost,9001,0xC1
-replica2,localhost,9002,0xD1
-replica3,localhost,9003,0xE1
-replica4,localhost,9004,0xF1
+replica1,localhost,9001,0xc4a3b70c5a6c0e6c07e863bb4a7053162aecc73b
+replica2,localhost,9002,0xcfa0609d66c4ec9e3d8cc46c8b0222e14254584b
+replica3,localhost,9003,0xa211e5d944b6c01b0bbae196e7abf808397aff02
+replica4,localhost,9004,0x3bc2d8e232bdbde8103f495789eb99ab59026d00

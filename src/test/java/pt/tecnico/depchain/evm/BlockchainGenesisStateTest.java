@@ -3,51 +3,13 @@ package pt.tecnico.depchain.evm;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.math.BigInteger;
-import java.nio.file.Path;
 import org.hyperledger.besu.datatypes.Address;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 class BlockchainGenesisStateTest {
-
-    @Test
-    void genesisJson_loadsStateAndContractDeploymentTx() throws Exception {
-        GenesisBlock genesis = GenesisBlock.loadFromJson(Config.getGenesisPath());
-
-        assertNotNull(genesis);
-        assertEquals(1, genesis.getTransactions().size(), "Expected one genesis transaction");
-        assertTrue(
-            genesis.getTransactions().get(0) instanceof ContractTransaction,
-            "Genesis deployment transaction should be parsed as ContractTransaction"
-        );
-        assertTrue(genesis.getState().containsKey("0xA1"));
-        assertEquals(BigInteger.valueOf(100000), genesis.getState().get("0xA1").getBalance());
-    }
-
-    @Test
-    void blockchainInitializesFromGenesisAndAppliesGenesisTransactions() {
-        Blockchain blockchain = new Blockchain("replica1");
-
-        assertFalse(blockchain.getChain().isEmpty(), "Genesis block should be present in chain");
-
-        // Genesis contract deployment tx is executed at startup and increments sender nonce.
-        assertEquals(1L, blockchain.getAccountNonce("0xA1"));
-    }
-
-    @Test
-    void blockchainInitializesAndStoresIstCoinDeploymentAddress() {
-        Blockchain blockchain = new Blockchain("replica1");
-
-        String deployedAddress = blockchain.getDeployedContractAddress("ISTCoin");
-        assertNotNull(deployedAddress, "Expected ISTCoin deployment address to be available after genesis init");
-
-        Address expected = Address.contractAddress(Address.fromHexString("0x00000000000000000000000000000000000000a1"), 0L);
-        assertEquals(expected.toHexString(), deployedAddress,
-                "ISTCoin deployment address should match sender=0xA1 and nonce=0 derivation");
-    }
 
     @BeforeAll
     static void setupMembership() throws Exception {
@@ -63,15 +25,54 @@ class BlockchainGenesisStateTest {
             Membership.loadThresholdKeyShare(id, Config.getKeysPath() + "/threshold_share_" + id + ".key");
         }
     }
+
+    @Test
+    void genesisJson_loadsStateAndContractDeploymentTx() throws Exception {
+        GenesisBlock genesis = GenesisBlock.loadFromJson(Config.getGenesisPath());
+        String client1Address = Membership.getAddress("client1");
+
+        assertNotNull(genesis);
+        assertEquals(1, genesis.getTransactions().size(), "Expected one genesis transaction");
+        assertTrue(
+            genesis.getTransactions().get(0) instanceof ContractTransaction,
+            "Genesis deployment transaction should be parsed as ContractTransaction"
+        );
+        assertTrue(genesis.getState().containsKey(client1Address));
+        assertEquals(BigInteger.valueOf(100000), genesis.getState().get(client1Address).getBalance());
+    }
+
+    @Test
+    void blockchainInitializesFromGenesisAndAppliesGenesisTransactions() {
+        Blockchain blockchain = new Blockchain("replica1");
+        String client1Address = Membership.getAddress("client1");
+
+        assertFalse(blockchain.getChain().isEmpty(), "Genesis block should be present in chain");
+        assertEquals(1L, blockchain.getAccountNonce(client1Address));
+    }
+
+    @Test
+    void blockchainInitializesAndStoresIstCoinDeploymentAddress() {
+        Blockchain blockchain = new Blockchain("replica1");
+
+        String deployedAddress = blockchain.getDeployedContractAddress("ISTCoin");
+        assertNotNull(deployedAddress, "Expected ISTCoin deployment address to be available after genesis init");
+
+        String canonicalClient1Address = Membership.getAddress("client1");
+        Address expected = Address.contractAddress(Address.fromHexString(canonicalClient1Address), 0L);
+        assertEquals(expected.toHexString(), deployedAddress,
+                "ISTCoin deployment address should match canonical sender address and nonce=0 derivation");
+    }
+
     @Test
     void applyCommittedBlock_contractCallAfterGenesis_succeedsAndIncrementsSenderNonce() {
         Blockchain blockchain = new Blockchain("replica1");
+        String client1Address = Membership.getAddress("client1");
 
         String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(contractAddress, "Contract address should be available for post-genesis call");
 
         ContractTransaction callTx = ContractTransaction.fromGenesis(
-            "0xA1", contractAddress, 0L, 21_000L, 1L, "06fdde03", 1L
+            client1Address, contractAddress, 0L, 21_000L, 1L, "06fdde03", 1L
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
@@ -79,7 +80,7 @@ class BlockchainGenesisStateTest {
 
         assertDoesNotThrow(() -> blockchain.applyCommittedBlock(committed),
                 "Contract call block should execute successfully after genesis deployment");
-        assertEquals(2L, blockchain.getAccountNonce("0xA1"),
+        assertEquals(2L, blockchain.getAccountNonce(client1Address),
                 "Sender nonce should increment after successful contract call transaction");
     }
 
@@ -88,7 +89,7 @@ class BlockchainGenesisStateTest {
         Blockchain blockchain = new Blockchain("replica1");
 
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "client1", "0xB1", 1000L, 21_000L, 1L, 0L
+            "client1", Membership.getAddress("client2"), 1000L, 21_000L, 1L, 0L
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false));
@@ -97,10 +98,11 @@ class BlockchainGenesisStateTest {
     @Test
     void stateValidation_rejectsWhenMaxGasExposureExceedsBalance() {
         Blockchain blockchain = new Blockchain("replica1");
+        String client1Address = Membership.getAddress("client1");
+        String client2Address = Membership.getAddress("client2");
 
-        // 0xB1 starts with 1000 DepCoin in genesis.
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "0xB1", "0xA1", 0L, 2_000L, 1L, 0L
+            client2Address, client1Address, 0L, 2_000L, 1L, 0L
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false),
@@ -110,23 +112,24 @@ class BlockchainGenesisStateTest {
     @Test
     void contractCall_chargesMeasuredGasWithinExpectedBounds() {
         Blockchain blockchain = new Blockchain("replica1");
+        String client1Address = Membership.getAddress("client1");
 
         String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(contractAddress, "Contract should be deployed during genesis");
 
-        BigInteger before = blockchain.getAccountBalance("0xA1");
+        BigInteger before = blockchain.getAccountBalance(client1Address);
 
         long gasLimit = 90_000L;
         long gasPrice = 1L;
         ContractTransaction tx = ContractTransaction.fromGenesis(
-            "0xA1", contractAddress, 0L, gasLimit, gasPrice, "06fdde03", 1L
+            client1Address, contractAddress, 0L, gasLimit, gasPrice, "06fdde03", 1L
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
         Block committed = new Block(1L, "block-1-gas-check", prev.getHash(), java.util.List.of(tx));
         assertDoesNotThrow(() -> blockchain.applyCommittedBlock(committed));
 
-        BigInteger after = blockchain.getAccountBalance("0xA1");
+        BigInteger after = blockchain.getAccountBalance(client1Address);
         long chargedFee = before.subtract(after).longValueExact();
 
         assertTrue(chargedFee > 0L, "Successful contract call should charge non-zero gas fee");
@@ -137,9 +140,10 @@ class BlockchainGenesisStateTest {
     @Test
     void applyCommittedBlock_transferToUnknownRecipient_throws() {
         Blockchain blockchain = new Blockchain("replica1");
+        String client1Address = Membership.getAddress("client1");
 
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "0xA1", "0xNEW", 1000L, 21_000L, 1L, 1L
+            client1Address, "0xNEW", 1000L, 21_000L, 1L, 1L
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);

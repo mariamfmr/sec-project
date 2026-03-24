@@ -8,8 +8,8 @@ import java.security.*;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.web3j.crypto.Hash;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.crypto.ThresholdCrypto;
 import threshsig.GroupKey;
@@ -136,15 +136,92 @@ public final class Membership {
 
     public static Map<String, String> getClientMembersHosts() { return new HashMap<>(CLIENTHOSTS); }
 
-    public static String getAddress(String id) { return ADDRESSMAP.get(id); }
+    public static String getAddress(String id) { return getCanonicalAddress(id); }
 
-    public static String getClientIdFromAddress(String address) {
+    public static String getCanonicalAddress(String id) {
+        PublicKey publicKey = PUBLIC_KEYS.get(id);
+        if (publicKey == null) {
+            return normalizeAddress(ADDRESSMAP.get(id));
+        }
+        return deriveAddressFromPublicKey(publicKey);
+    }
+
+    public static String deriveAddressFromPublicKey(PublicKey publicKey) {
+        if (publicKey == null) {
+            throw new IllegalArgumentException("Public key cannot be null");
+        }
+
+        byte[] encoded = CryptoUtils.publicKeyToBytes(publicKey);
+        byte[] hash = Hash.sha3(encoded);
+        if (hash.length < 20) {
+            throw new IllegalStateException("Unexpected hash length for public key address derivation");
+        }
+
+        StringBuilder address = new StringBuilder("0x");
+        for (int i = hash.length - 20; i < hash.length; i++) {
+            address.append(String.format("%02x", hash[i]));
+        }
+        return address.toString();
+    }
+
+    public static String getIdFromAddress(String address) {
+        String normalized = normalizeAddress(address);
+        if (normalized == null) {
+            return null;
+        }
+
+        for (String id : PUBLIC_KEYS.keySet()) {
+            String canonical = getCanonicalAddress(id);
+            if (canonical != null && canonical.equals(normalized)) {
+                return id;
+            }
+        }
+
         for (Map.Entry<String, String> entry : ADDRESSMAP.entrySet()) {
-            if (entry.getValue().equals(address)) {
-                return entry.getKey(); 
+            String configured = normalizeAddress(entry.getValue());
+            if (configured != null && configured.equals(normalized)) {
+                return entry.getKey();
             }
         }
         return null;
+    }
+
+    public static boolean isAddressOwnedById(String id, String address) {
+        if (id == null || address == null) {
+            return false;
+        }
+
+        String normalized = normalizeAddress(address);
+        String canonical = getCanonicalAddress(id);
+        if (canonical != null && canonical.equals(normalized)) {
+            return true;
+        }
+
+        String configured = normalizeAddress(ADDRESSMAP.get(id));
+        return configured != null && configured.equals(normalized);
+    }
+
+    public static String getClientIdFromAddress(String address) {
+        String id = getIdFromAddress(address);
+        if (id == null) {
+            return null;
+        }
+        return CLIENTHOSTS.containsKey(id) ? id : null;
+    }
+
+    private static String normalizeAddress(String address) {
+        if (address == null) {
+            return null;
+        }
+        String trimmed = address.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+
+        if (trimmed.startsWith("0x") || trimmed.startsWith("0X")) {
+            return "0x" + trimmed.substring(2).toLowerCase();
+        }
+        return "0x" + trimmed.toLowerCase();
     }
 
     // Builds and stores symmetric DH MAC keys for all known peers using ECDH

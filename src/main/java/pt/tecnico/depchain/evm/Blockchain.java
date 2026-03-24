@@ -285,6 +285,10 @@ public class Blockchain {
                         System.err.println("Unknown client address: " + tx.getFrom());
                         return false;
                     }
+                    if (!Membership.isAddressOwnedById(clientId, tx.getFrom())) {
+                        System.err.println("Address is not owned by signer identity: " + tx.getFrom());
+                        return false;
+                    }
                     PublicKey senderPublicKey = Membership.getPublicKey(clientId);
                     if (senderPublicKey == null || !tx.verifySignature(senderPublicKey)) {
                         System.err.println("Invalid signature for transaction sender: " + tx.getFrom());
@@ -490,7 +494,16 @@ public class Blockchain {
             throw new IllegalArgumentException("Address cannot be null or empty");
         }
 
-        String raw = logicalAddress.trim();
+        String canonicalInput = logicalAddress.trim();
+        String mappedId = Membership.getIdFromAddress(canonicalInput);
+        if (mappedId != null) {
+            String canonicalAddress = Membership.getCanonicalAddress(mappedId);
+            if (canonicalAddress != null && !canonicalAddress.isEmpty()) {
+                canonicalInput = canonicalAddress;
+            }
+        }
+
+        String raw = canonicalInput;
         if (raw.startsWith("0x") || raw.startsWith("0X")) {
             raw = raw.substring(2);
         }
@@ -508,7 +521,7 @@ public class Blockchain {
             }
             return Address.fromHexString("0x" + builder);
         } catch (Exception e) {
-            throw new IllegalStateException("Failed to convert address to EVM address: " + logicalAddress, e);
+            throw new IllegalStateException("Failed to convert address to EVM address: " + canonicalInput, e);
         }
     }
 
