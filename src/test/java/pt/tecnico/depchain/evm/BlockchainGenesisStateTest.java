@@ -329,6 +329,50 @@ class BlockchainGenesisStateTest {
             "Allowance should update after zero reset then approve");
     }
 
+    @Test
+    void loadState_persistsContractStorageAcrossRestart() {
+        Blockchain blockchain = new Blockchain("replica1");
+        String owner = Membership.getAddress("client1");
+        String spender = "0x4e2026d16782f1f323d0fad607def269b9d8ef31";
+        String reader = spender;
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+
+        assertNotNull(contractAddress, "Contract should be deployed during genesis");
+
+        BigInteger approved = BigInteger.valueOf(7_777L);
+        TxResult approve = executeContractCall(
+            blockchain,
+            owner,
+            contractAddress,
+            "095ea7b3" + padAddress(spender) + padUint256(approved),
+            CONTRACT_WRITE_GAS_LIMIT
+        );
+        assertEquals(Transaction.RETURN, approve.getOpcode(), "approve should return successfully");
+        assertTrue(decodeAbiBool(approve.getReturnData()), "approve should return true");
+
+        BigInteger allowanceBeforeRestart = callUint256(
+            blockchain,
+            reader,
+            contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender)
+        );
+        assertEquals(approved, allowanceBeforeRestart, "Pre-restart allowance should match approved value");
+
+        Blockchain restarted = new Blockchain("replica1");
+        BigInteger allowanceAfterRestart = callUint256(
+            restarted,
+            reader,
+            contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender)
+        );
+
+        assertEquals(
+            approved,
+            allowanceAfterRestart,
+            "Allowance should persist across restart via loadState"
+        );
+    }
+
     private TxResult executeContractCall(
         Blockchain blockchain,
         String sender,

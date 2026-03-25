@@ -769,8 +769,14 @@ public class Blockchain {
                 BigInteger balance = account.getBalance().toBigInteger();
                 long nonce = account.getNonce();
                 if (account.getCode() != null && !account.getCode().isEmpty()) {
-                    // Exclude the code and only mark it as a contract
-                    state.put(address, new ContractAccount(address, balance, nonce, null, new HashMap<>()));
+                    Map<String, String> storage = new HashMap<>();
+                    for (Map.Entry<UInt256, UInt256> entry : account.getUpdatedStorage().entrySet()) {
+                        if (!UInt256.ZERO.equals(entry.getValue())) {
+                            storage.put(entry.getKey().toHexString(), entry.getValue().toHexString());
+                        }
+                    }
+                    // Runtime code is loaded from artifact during loadState; persist storage values.
+                    state.put(address, new ContractAccount(address, balance, nonce, null, storage));
                 } else {
                     state.put(address, new Account(address, balance, nonce));
                 }
