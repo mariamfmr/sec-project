@@ -76,7 +76,7 @@ class BlockchainGenesisStateTest {
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
-        Block committed = new Block(1L, "block-1-contract-call", prev.getHash(), java.util.List.of(callTx));
+        Block committed = new Block(1L, "block-1-contract-call", prev.getHash(), java.util.List.of(callTx), Membership.getAddress("replica1"));
 
         assertDoesNotThrow(() -> blockchain.applyCommittedBlock(committed),
                 "Contract call block should execute successfully after genesis deployment");
@@ -117,7 +117,7 @@ class BlockchainGenesisStateTest {
         String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(contractAddress, "Contract should be deployed during genesis");
 
-        BigInteger before = blockchain.getAccountBalance(client1Address);
+        BigInteger before = blockchain.getDepCoinBalance(client1Address);
 
         long gasLimit = 90_000L;
         long gasPrice = 1L;
@@ -126,10 +126,10 @@ class BlockchainGenesisStateTest {
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
-        Block committed = new Block(1L, "block-1-gas-check", prev.getHash(), java.util.List.of(tx));
+        Block committed = new Block(1L, "block-1-gas-check", prev.getHash(), java.util.List.of(tx), Membership.getAddress("replica1"));
         assertDoesNotThrow(() -> blockchain.applyCommittedBlock(committed));
 
-        BigInteger after = blockchain.getAccountBalance(client1Address);
+        BigInteger after = blockchain.getDepCoinBalance(client1Address);
         long chargedFee = before.subtract(after).longValueExact();
 
         assertTrue(chargedFee > 0L, "Successful contract call should charge non-zero gas fee");
@@ -147,7 +147,7 @@ class BlockchainGenesisStateTest {
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
-        Block committed = new Block(1L, "block-1-hash", prev.getHash(), java.util.List.of(tx));
+        Block committed = new Block(1L, "block-1-hash", prev.getHash(), java.util.List.of(tx), Membership.getAddress("replica1"));
 
         assertThrows(IllegalStateException.class, () -> blockchain.applyCommittedBlock(committed));
     }

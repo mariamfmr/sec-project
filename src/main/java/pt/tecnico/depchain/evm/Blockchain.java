@@ -65,10 +65,6 @@ public class Blockchain {
         return chain;
     }
 
-    public BigInteger getAccountBalance(String address) {
-        return getDepCoinBalance(address);
-    }
-
     public String getDeployedContractAddress(String contractName) {
         return deployedContracts.get(contractName);
     }
@@ -88,8 +84,13 @@ public class Blockchain {
         return account;
     }
 
-    private BigInteger getDepCoinBalance(String address) {
+    protected BigInteger getDepCoinBalance(String address) {
         return requireAccount(address).getBalance().toBigInteger();
+    }
+
+    private void setDepCoinBalance(String address, BigInteger balance) {
+        MutableAccount account = requireAccount(address);
+        account.setBalance(Wei.of(balance));
     }
 
     private void setAccountState(String logicalAddress, BigInteger balance, long nonce) {
@@ -106,11 +107,6 @@ public class Blockchain {
             evmAccount.setBalance(Wei.of(balance));
             evmAccount.setNonce(nonce);
         }
-    }
-
-    // Set initial balance for an account
-    public void setDepCoinBalance(String address, BigInteger initialBalance) {
-        setAccountState(address, initialBalance, 0L);
     }
 
     // Initialize the blockchain with a genesis block that sets up initial account balances and nonces.
@@ -149,6 +145,8 @@ public class Blockchain {
         }
 
         List<TxResult> txResults = new ArrayList<>();
+        BigInteger totalFees = BigInteger.ZERO;
+        long totalGasUsed = 0;
 
         // Execute all transactions (now guaranteed to be valid)
         for (Transaction tx : committedBlock.getTransactions()) {
@@ -157,7 +155,16 @@ public class Blockchain {
                 throw new IllegalStateException("Failed to execute transaction in committed block: " + tx);
             }
             txResults.add(result);
+            totalGasUsed += result.getGasUsed();
+            totalFees = totalFees.add(BigInteger.valueOf(tx.actualFee(result.getGasUsed())));
         }
+
+        String coinbase = committedBlock.getCoinbase();
+        BigInteger blockReward = BigInteger.valueOf(2); 
+        BigInteger totalReward = blockReward.add(totalFees);
+        MutableAccount leaderAccount = requireAccount(coinbase);
+        leaderAccount.incrementBalance(Wei.of(totalReward));
+        evmWorld.updater().commit();
 
         chain.add(committedBlock);
         previousHash = committedBlock.getHash();
@@ -181,6 +188,7 @@ public class Blockchain {
         boolean executed = false;
         String returnData = null;
         String opcode = Transaction.RETURN;
+        long gasUsed = 0;
 
         try {
             MutableAccount senderAccount = requireAccount(tx.getFrom());
@@ -199,7 +207,6 @@ public class Blockchain {
                 senderAccount.decrementBalance(Wei.of(BigInteger.valueOf(upfrontGasCharge)));
             }
 
-            long gasUsed;
             String targetContractAddress = tx.getTo();
 
             String input = tx.getInput();
@@ -267,8 +274,8 @@ public class Blockchain {
         }
 
         return genesis
-            ? new TxResult(tx, executed, returnData, opcode, (byte[]) null)
-            : new TxResult(tx, executed, returnData, opcode, Membership.getPrivateKey(getId()));
+            ? new TxResult(tx, gasUsed, executed, returnData, opcode, (byte[]) null)
+            : new TxResult(tx, gasUsed, executed, returnData, opcode, Membership.getPrivateKey(getId()));
     }
 
     public boolean isTransactionValidByState(Transaction tx, boolean genesisBootstrap) {

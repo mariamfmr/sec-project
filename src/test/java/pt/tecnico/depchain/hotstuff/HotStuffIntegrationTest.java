@@ -407,7 +407,7 @@ class HotStuffIntegrationTest {
         }
         String previousHash = prev != null ? prev.getHash() : "0";
 
-        Block invalidBlock = new Block(1L, "block-1-invalid-order", previousHash, badlyOrderedTxs);
+        Block invalidBlock = new Block(1L, "block-1-invalid-order", previousHash, badlyOrderedTxs, "");
 
         // Replica1 (leader) proposes the block
         System.out.println("[LEADER replica1] Proposing block with invalid transaction order: " + badlyOrderedTxs);
@@ -448,7 +448,7 @@ class HotStuffIntegrationTest {
         }
         String previousHash = prev != null ? prev.getHash() : "0";
 
-        Block invalidBlock = new Block(1L, "block-1-invalid-gaslimit-order", previousHash, badlyOrderedTxs);
+        Block invalidBlock = new Block(1L, "block-1-invalid-gaslimit-order", previousHash, badlyOrderedTxs, "");
 
         // Replica1 (leader) proposes the block
         System.out.println("[LEADER replica1] Proposing block with invalid gas limit order: " + badlyOrderedTxs);

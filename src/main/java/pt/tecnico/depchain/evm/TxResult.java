@@ -9,21 +9,24 @@ import pt.tecnico.depchain.crypto.CryptoUtils;
 public class TxResult implements Serializable {
 
     private final Transaction transaction;
+    private final long gasUsed;
     private final boolean executed;
     private final String returnData;
     private final String opcode;
     private final byte[] signature;
 
-    public TxResult(Transaction transaction, boolean executed, String returnData, String opcode, PrivateKey privKey) {
+    public TxResult(Transaction transaction, long gasUsed, boolean executed, String returnData, String opcode, PrivateKey privKey) {
         this.transaction = transaction;
+        this.gasUsed = gasUsed;
         this.executed = executed;
         this.returnData = returnData;
         this.opcode = opcode;
         this.signature = privKey == null ? null : sign(privKey);
     }
 
-    public TxResult(Transaction transaction, boolean executed, String returnData, String opcode, byte[] signature) {
+    public TxResult(Transaction transaction, long gasUsed, boolean executed, String returnData, String opcode, byte[] signature) {
         this.transaction = transaction;
+        this.gasUsed = gasUsed;
         this.executed = executed;
         this.returnData = returnData;
         this.opcode = opcode;
@@ -55,6 +58,10 @@ public class TxResult implements Serializable {
 
     public Transaction getTransaction() {
         return transaction;
+    }
+
+    public long getGasUsed() {
+        return gasUsed;
     }
 
     public boolean getExecuted() {

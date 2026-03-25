@@ -7,12 +7,14 @@ public class Block {
     private final String hash;
     private final String previousHash;
     private final List<Transaction> transactions;
+    private final String coinbase;
 
-    public Block(long number, String hash, String previousHash, List<Transaction> transactions) {
+    public Block(long number, String hash, String previousHash, List<Transaction> transactions, String coinbase) {
         this.number = number;
         this.hash = hash;
         this.previousHash = previousHash;
         this.transactions = transactions;
+        this.coinbase = coinbase;
     }
 
     public long getNumber() {
@@ -31,6 +33,10 @@ public class Block {
         return transactions;
     }
 
+    public String getCoinbase() {
+        return coinbase;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (obj == this) {
@@ -41,7 +47,7 @@ public class Block {
         }
         Block other = (Block) obj;
         return this.hash.equals(other.hash) && this.previousHash.equals(other.previousHash)
-                && this.transactions.equals(other.transactions);
+                && this.transactions.equals(other.transactions) && this.coinbase.equals(other.coinbase);
     }
 
 
@@ -51,6 +57,7 @@ public class Block {
                 "hash='" + hash + '\'' +
                 ", previousHash='" + previousHash + '\'' +
                 ", transactions=" + transactions +
+                ", coinbase='" + coinbase + '\'' +
                 '}';
     }
 }

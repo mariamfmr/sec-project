@@ -18,7 +18,7 @@ public class GenesisBlock extends Block {
     private final Map<String, Account> state;
 
     public GenesisBlock(long number, String hash, String previousHash, List<Transaction> transactions, Map<String, Account> state) {
-        super(number, hash, previousHash, transactions == null ? Collections.emptyList() : transactions);
+        super(number, hash, previousHash, transactions == null ? Collections.emptyList() : transactions, "");
         this.state = state == null ? Collections.emptyMap() : Collections.unmodifiableMap(state);
     }
 
@@ -100,6 +100,6 @@ public class GenesisBlock extends Block {
     }
 
     public Block GenesisToBlock() {
-        return new Block(getNumber(), getHash(), getPreviousHash(), getTransactions());
+        return new Block(getNumber(), getHash(), getPreviousHash(), getTransactions(), "" );
     }
 }

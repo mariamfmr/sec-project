@@ -1357,10 +1357,11 @@ public class HotStuffImpl {
 
         // Create block
         String blockHash = String.valueOf((blockNumber + previousHash + selected.toString()).hashCode());
-        Block block = new Block(blockNumber, blockHash, previousHash, selected);
+        String coinbase = Membership.getCanonicalAddress(id);
+        Block block = new Block(blockNumber, blockHash, previousHash, selected, coinbase);
         System.out.println("[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() +
                        " txs from mempool (gasLimit=" + selectedGasLimit + "/" +
-                       LEADER_MAX_BLOCK_GAS_LIMIT + ")");
+                       LEADER_MAX_BLOCK_GAS_LIMIT + ") with coinbase: " + coinbase);
         return block;
     }
 
@@ -1425,6 +1426,14 @@ public class HotStuffImpl {
     protected boolean isLeaderProposalValid(Block block) {
         if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
             System.out.println("[REPLICA" + id + "] Block is empty");
+            return false;
+        }
+
+        // Verify coinbase address matches the leader's address
+        String expectedCoinbase = Membership.getCanonicalAddress(currentLeaderId(curRound.get()));
+        if (!block.getCoinbase().equals(expectedCoinbase)) {
+            System.err.println("[REPLICA" + id + "] Invalid coinbase address: " + block.getCoinbase() +
+                            ", expected: " + expectedCoinbase);
             return false;
         }
 
