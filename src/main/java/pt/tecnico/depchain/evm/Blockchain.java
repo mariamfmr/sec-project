@@ -457,6 +457,7 @@ public class Blockchain {
         private long finalGas = -1L;
         private MessageFrame.State topLevelFinalState = null;
         private Bytes topLevelOutput = Bytes.EMPTY;
+        private boolean sawTopLevelRevertOpcode = false;
 
         @Override
         public void traceContextEnter(MessageFrame frame) {
@@ -474,7 +475,22 @@ public class Blockchain {
             }
         }
 
+        @Override
+        public void tracePreExecution(MessageFrame frame) {
+            // `require` compiles to REVERT (0xfd). Mark it at top-level message call depth
+            // so failed calls are surfaced as REVERT in TxResult.
+            if ((frame.getDepth() == 0 || frame.getDepth() == 1)
+                && frame.getCurrentOperation() != null
+                && frame.getCurrentOperation().getOpcode() == 0xfd) {
+                sawTopLevelRevertOpcode = true;
+            }
+        }
+
         void ensureSuccessful(String operation) {
+            if (sawTopLevelRevertOpcode) {
+                throw new IllegalStateException(operation + " failed with REVERT opcode");
+            }
+
             if (topLevelFinalState == MessageFrame.State.REVERT ||
                 topLevelFinalState == MessageFrame.State.EXCEPTIONAL_HALT) {
                 throw new IllegalStateException(operation + " failed with state: " + topLevelFinalState);

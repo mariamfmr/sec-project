@@ -295,6 +295,9 @@ class BlockchainGenesisStateTest {
                 + ", returnData="
                 + failingApprove.getReturnData());
 
+        assertEquals(Transaction.REVERT, failingApprove.getOpcode(),
+            "Changing non-zero allowance directly should revert");
+
         TxResult resetApprove = executeContractCall(
             blockchain,
             owner,
