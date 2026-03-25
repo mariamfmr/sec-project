@@ -555,11 +555,8 @@ public class HotStuffImpl {
                            msg.getJustification().getNode().getId());
         isActive = true;
 
-        // Line 34: execute new commands through m.justify.node
-        ledger.add(msg.getJustification().getNode());
-
         String committed = msg.getJustification().getNode().getCommand();
-        System.out.println("[" + id + "] Committed command: " + committed);
+        System.out.println("[" + id + "] Committing command: " + committed);
         JsonObject committedPayload = decodeBlockCommand(committed);
         List<TxResult> results = new ArrayList<>();
         if (committedPayload != null) {
@@ -573,6 +570,9 @@ public class HotStuffImpl {
             
             // Remove committed transactions from local mempool
             mempool.remove(block.getTransactions());
+
+            // Line 34: execute new commands through m.justify.node
+            ledger.add(msg.getJustification().getNode());
 
             JsonArray acks = committedPayload.has("acks") ? committedPayload.getAsJsonArray("acks") : null;
             if (acks != null) {
