@@ -99,10 +99,10 @@ class BlockchainGenesisStateTest {
     void stateValidation_rejectsWhenMaxGasExposureExceedsBalance() {
         Blockchain blockchain = new Blockchain("replica1");
         String client1Address = Membership.getAddress("client1");
-        String client2Address = Membership.getAddress("client2");
+        String address2 = Membership.getAddress("replica2"); // replica 2 starts with 1000 balance on genesis
 
         ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            client2Address, client1Address, 0L, 2_000L, 1L, 0L
+            address2, client1Address, 100L, 21_000L, 1L, 0L
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false),
