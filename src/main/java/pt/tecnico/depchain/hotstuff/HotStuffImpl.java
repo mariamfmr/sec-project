@@ -11,7 +11,6 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
-import java.util.Base64;
 import java.util.*;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -557,6 +556,11 @@ public class HotStuffImpl {
 
         String committed = msg.getJustification().getNode().getCommand();
         System.out.println("[" + id + "] Committing command: " + committed);
+
+        // A (valid) DECIDE always advances the HotStuff ledger.
+        // Line 34: execute new commands through m.justify.node
+        ledger.add(msg.getJustification().getNode());
+
         JsonObject committedPayload = decodeBlockCommand(committed);
         List<TxResult> results = new ArrayList<>();
         if (committedPayload != null) {
@@ -570,9 +574,6 @@ public class HotStuffImpl {
             
             // Remove committed transactions from local mempool
             mempool.remove(block.getTransactions());
-
-            // Line 34: execute new commands through m.justify.node
-            ledger.add(msg.getJustification().getNode());
 
             JsonArray acks = committedPayload.has("acks") ? committedPayload.getAsJsonArray("acks") : null;
             if (acks != null) {

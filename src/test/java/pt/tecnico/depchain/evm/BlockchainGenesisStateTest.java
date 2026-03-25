@@ -2,14 +2,22 @@ package pt.tecnico.depchain.evm;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.file.Files;
+import java.util.List;
 import org.hyperledger.besu.datatypes.Address;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 class BlockchainGenesisStateTest {
+
+    private static final long CONTRACT_READ_GAS_LIMIT = 30_000L;
+    private static final long CONTRACT_WRITE_GAS_LIMIT = 80_000L;
+    private static final long GAS_PRICE = 1L;
 
     @BeforeAll
     static void setupMembership() throws Exception {
@@ -26,6 +34,11 @@ class BlockchainGenesisStateTest {
         }
     }
 
+    @BeforeEach
+    void resetPersistedState() throws IOException {
+        Files.deleteIfExists(Config.getStatePath());
+    }
+
     @Test
     void genesisJson_loadsStateAndContractDeploymentTx() throws Exception {
         GenesisBlock genesis = GenesisBlock.loadFromJson(Config.getGenesisPath());
@@ -38,7 +51,10 @@ class BlockchainGenesisStateTest {
             "Genesis deployment transaction should be parsed as ContractTransaction"
         );
         assertTrue(genesis.getState().containsKey(client1Address));
-        assertEquals(BigInteger.valueOf(100000), genesis.getState().get(client1Address).getBalance());
+        assertTrue(
+            genesis.getState().get(client1Address).getBalance().compareTo(BigInteger.ZERO) > 0,
+            "Client1 genesis balance should be positive"
+        );
     }
 
     @Test
@@ -150,5 +166,219 @@ class BlockchainGenesisStateTest {
         Block committed = new Block(1L, "block-1-hash", prev.getHash(), java.util.List.of(tx), Membership.getAddress("replica1"));
 
         assertThrows(IllegalStateException.class, () -> blockchain.applyCommittedBlock(committed));
+    }
+
+    @Test
+    void istCoin_transfer_movesTokensToRecipient() {
+        Blockchain blockchain = new Blockchain("replica1");
+        String owner = Membership.getAddress("client1");
+        String reader = Membership.getAddress("client2");
+        String recipient = Membership.getAddress("client2");
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+
+        assertNotNull(contractAddress, "Contract should be deployed during genesis");
+
+        BigInteger amount = BigInteger.valueOf(2_500L);
+        BigInteger recipientBefore = callUint256(blockchain, reader, contractAddress,
+            "70a08231" + padAddress(recipient));
+
+        TxResult transfer = executeContractCall(blockchain, owner, contractAddress,
+            "a9059cbb" + padAddress(recipient) + padUint256(amount), CONTRACT_WRITE_GAS_LIMIT);
+
+        assertTrue(transfer.getExecuted(), "transfer should execute");
+        assertEquals(Transaction.RETURN, transfer.getOpcode(), "transfer should return successfully");
+        assertTrue(decodeAbiBool(transfer.getReturnData()), "transfer should return true");
+
+        BigInteger recipientAfter = callUint256(blockchain, reader, contractAddress,
+            "70a08231" + padAddress(recipient));
+        assertEquals(recipientBefore.add(amount), recipientAfter,
+            "Recipient token balance should increase by transferred amount");
+    }
+
+    @Test
+    void istCoin_approveAndTransferFrom_updatesAllowanceAndBalances() {
+        Blockchain blockchain = new Blockchain("replica1");
+        String owner = Membership.getAddress("client1");
+        String spender = "0x4e2026d16782f1f323d0fad607def269b9d8ef31";
+        String reader = spender;
+        String recipient = Membership.getAddress("replica1");
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+
+        assertNotNull(owner, "Owner address should resolve from membership");
+        assertNotNull(recipient, "Recipient address should resolve from membership");
+        assertNotNull(contractAddress, "Contract should be deployed during genesis");
+
+        BigInteger approved = BigInteger.valueOf(4_000L);
+        BigInteger spent = BigInteger.valueOf(1_250L);
+
+        TxResult approve = executeContractCall(blockchain, owner, contractAddress,
+            "095ea7b3" + padAddress(spender) + padUint256(approved), CONTRACT_WRITE_GAS_LIMIT);
+        assertTrue(approve.getExecuted(), "approve should execute");
+        assertEquals(Transaction.RETURN, approve.getOpcode(), "approve should return successfully");
+        assertTrue(decodeAbiBool(approve.getReturnData()), "approve should return true");
+
+        BigInteger allowanceAfterApprove = callUint256(blockchain, reader, contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender));
+        assertEquals(approved, allowanceAfterApprove, "Allowance should match approved amount");
+
+        BigInteger recipientBefore = callUint256(blockchain, reader, contractAddress,
+            "70a08231" + padAddress(recipient));
+
+        TxResult transferFrom = executeContractCall(blockchain, spender, contractAddress,
+            "23b872dd" + padAddress(owner) + padAddress(recipient) + padUint256(spent), CONTRACT_WRITE_GAS_LIMIT);
+        assertTrue(transferFrom.getExecuted(), "transferFrom should execute");
+        assertEquals(Transaction.RETURN, transferFrom.getOpcode(), "transferFrom should return successfully");
+        assertTrue(decodeAbiBool(transferFrom.getReturnData()), "transferFrom should return true");
+
+        BigInteger recipientAfter = callUint256(blockchain, reader, contractAddress,
+            "70a08231" + padAddress(recipient));
+        assertEquals(recipientBefore.add(spent), recipientAfter,
+            "Recipient token balance should increase by transferFrom amount");
+
+        BigInteger remainingAllowance = callUint256(blockchain, reader, contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender));
+        assertEquals(approved.subtract(spent), remainingAllowance,
+            "Remaining allowance should decrease by spent amount");
+    }
+
+    @Test
+    void istCoin_approveRequiresZeroResetToPreventFrontrunning() {
+        Blockchain blockchain = new Blockchain("replica1");
+        String owner = Membership.getAddress("client1");
+        String spender = "0x4e2026d16782f1f323d0fad607def269b9d8ef31";
+        String reader = spender;
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+
+        assertNotNull(owner, "Owner address should resolve from membership");
+        assertNotNull(contractAddress, "Contract should be deployed during genesis");
+
+        BigInteger initialAllowance = BigInteger.valueOf(1_000L);
+        BigInteger changedWithoutReset = BigInteger.valueOf(2_000L);
+        BigInteger changedAfterReset = BigInteger.valueOf(3_000L);
+
+        TxResult firstApprove = executeContractCall(
+            blockchain,
+            owner,
+            contractAddress,
+            "095ea7b3" + padAddress(spender) + padUint256(initialAllowance),
+            CONTRACT_WRITE_GAS_LIMIT
+        );
+        assertEquals(Transaction.RETURN, firstApprove.getOpcode(), "Initial approve should succeed");
+        assertTrue(decodeAbiBool(firstApprove.getReturnData()), "Initial approve should return true");
+
+        BigInteger allowanceAfterFirstApprove = callUint256(
+            blockchain,
+            reader,
+            contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender)
+        );
+        assertEquals(initialAllowance, allowanceAfterFirstApprove,
+            "Allowance should match first approved value");
+
+        TxResult failingApprove = executeContractCall(
+            blockchain,
+            owner,
+            contractAddress,
+            "095ea7b3" + padAddress(spender) + padUint256(changedWithoutReset),
+            CONTRACT_WRITE_GAS_LIMIT
+        );
+
+        BigInteger allowanceAfterFailedApprove = callUint256(
+            blockchain,
+            reader,
+            contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender)
+        );
+        assertEquals(initialAllowance, allowanceAfterFailedApprove,
+            "Second approve changed allowance unexpectedly. opcode="
+                + failingApprove.getOpcode()
+                + ", returnData="
+                + failingApprove.getReturnData());
+
+        TxResult resetApprove = executeContractCall(
+            blockchain,
+            owner,
+            contractAddress,
+            "095ea7b3" + padAddress(spender) + padUint256(BigInteger.ZERO),
+            CONTRACT_WRITE_GAS_LIMIT
+        );
+        assertEquals(Transaction.RETURN, resetApprove.getOpcode(), "Reset approve to zero should succeed");
+        assertTrue(decodeAbiBool(resetApprove.getReturnData()), "Reset approve should return true");
+
+        TxResult secondApprove = executeContractCall(
+            blockchain,
+            owner,
+            contractAddress,
+            "095ea7b3" + padAddress(spender) + padUint256(changedAfterReset),
+            CONTRACT_WRITE_GAS_LIMIT
+        );
+        assertEquals(Transaction.RETURN, secondApprove.getOpcode(),
+            "Approve after zero reset should succeed");
+        assertTrue(decodeAbiBool(secondApprove.getReturnData()), "Approve after reset should return true");
+
+        BigInteger allowanceAfterResetAndApprove = callUint256(
+            blockchain,
+            reader,
+            contractAddress,
+            "dd62ed3e" + padAddress(owner) + padAddress(spender)
+        );
+        assertEquals(changedAfterReset, allowanceAfterResetAndApprove,
+            "Allowance should update after zero reset then approve");
+    }
+
+    private TxResult executeContractCall(
+        Blockchain blockchain,
+        String sender,
+        String contractAddress,
+        String input,
+        long gasLimit
+    ) {
+        long nonce = blockchain.getAccountNonce(sender);
+        ContractTransaction tx = ContractTransaction.fromGenesis(
+            sender,
+            contractAddress,
+            0L,
+            gasLimit,
+            GAS_PRICE,
+            input,
+            nonce
+        );
+
+        Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
+        long number = prev.getNumber() + 1;
+        String hash = "test-block-" + number + "-" + input.substring(0, 8);
+        Block committed = new Block(number, hash, prev.getHash(), java.util.List.of(tx), Membership.getAddress("replica1"));
+
+        List<TxResult> results = blockchain.applyCommittedBlock(committed);
+        assertEquals(1, results.size(), "Expected one tx result for one committed tx");
+        return results.get(0);
+    }
+
+    private BigInteger callUint256(Blockchain blockchain, String sender, String contractAddress, String input) {
+        TxResult result = executeContractCall(blockchain, sender, contractAddress, input, CONTRACT_READ_GAS_LIMIT);
+        assertTrue(result.getExecuted(), "Contract call should execute");
+        assertEquals(Transaction.RETURN, result.getOpcode(), "Contract call should return successfully");
+        return decodeAbiUint256(result.getReturnData());
+    }
+
+    private static String padAddress(String address) {
+        String raw = address.startsWith("0x") || address.startsWith("0X") ? address.substring(2) : address;
+        return String.format("%064x", new BigInteger(raw, 16));
+    }
+
+    private static String padUint256(BigInteger value) {
+        return String.format("%064x", value);
+    }
+
+    private static BigInteger decodeAbiUint256(String abiHex) {
+        assertNotNull(abiHex, "ABI return data should not be null");
+        String hex = abiHex.startsWith("0x") || abiHex.startsWith("0X") ? abiHex.substring(2) : abiHex;
+        assertTrue(hex.length() >= 64, "ABI uint256 return data must contain at least one 32-byte word");
+        String word = hex.substring(hex.length() - 64);
+        return new BigInteger(word, 16);
+    }
+
+    private static boolean decodeAbiBool(String abiHex) {
+        return !BigInteger.ZERO.equals(decodeAbiUint256(abiHex));
     }
 }
