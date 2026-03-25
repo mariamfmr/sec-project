@@ -170,6 +170,7 @@ public class Blockchain {
         previousHash = committedBlock.getHash();
         blockNumber = committedBlock.getNumber() + 1;
         persistBlock(committedBlock);
+        persistState();
 
         System.out.println("Committed block applied: " + committedBlock.getNumber() +
                 " with " + committedBlock.getTransactions().size() + " transactions.");
