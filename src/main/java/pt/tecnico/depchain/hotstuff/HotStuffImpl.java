@@ -3,7 +3,6 @@ package pt.tecnico.depchain.hotstuff;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.typeadapters.RuntimeTypeAdapterFactory;
-import com.google.gson.TypeAdapterFactory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.nio.charset.StandardCharsets;
@@ -54,6 +53,24 @@ public class HotStuffImpl {
             .registerSubtype(ContractTransaction.class, "ContractTransaction")
     )
     .create();
+
+    // ANSI colors for log readability
+    private static final String ANSI_RESET = "\u001B[0m";
+    private static final String ANSI_BLUE = "\u001B[34m";
+    private static final String ANSI_GREEN = "\u001B[32m";
+    private static final String ANSI_RED = "\u001B[31m";
+
+    private void hsInfo(String scope, String msg) {
+        System.out.println(ANSI_BLUE + "[HOTSTUFF " + id + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void hsSuccess(String scope, String msg) {
+        System.out.println(ANSI_GREEN + "[HOTSTUFF " + id + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void hsError(String scope, String msg) {
+        System.err.println(ANSI_RED + "[HOTSTUFF " + id + "][" + scope + "] " + msg + ANSI_RESET);
+    }
 
     // Phase constants
     private static final String PHASE_PREPARE = "PREPARE";
@@ -171,23 +188,23 @@ public class HotStuffImpl {
         isActive = true;
 
         int view = curRound.get();
-        System.out.println("[LEADER" + id + "] Starting prepare phase for view " + view + " with command: " + command +
+        hsInfo("CONSENSUS", "[LEADER" + id + "] Starting prepare phase for view " + view + " with command: " + command +
                            " (timeout: " + currentTimeoutMs + "ms)");
 
         // For view 0: highQC is set by onReceive before calling preparePhase (or initialised here)
         if (view == 0) {
             if (highQC == null) {
                 highQC = new QuorumCertificate(null);
-                System.out.println("[LEADER" + id + "] View 0: no new-view messages, starting with empty highQC");
+                hsInfo("CONSENSUS", "[LEADER" + id + "] View 0: no new-view messages, starting with empty highQC");
             } else {
-                System.out.println("[LEADER" + id +
+                hsInfo("CONSENSUS", "[LEADER" + id +
                                    "] View 0: using existing highQC with viewNumber: " + highQC.getViewNumber());
             }
         }
 
         // Line 5: createLeaf(highQC.node, client's command)
         Node curProposal = new Node(highQC.getNode(), command);
-        System.out.println("[LEADER" + id + "] Created proposal node with id " + curProposal.getId() + " and parent " +
+        hsInfo("CONSENSUS", "[LEADER" + id + "] Created proposal node with id " + curProposal.getId() + " and parent " +
                            (highQC.getNode() != null ? highQC.getNode().getId() : "GENESIS"));
 
         // Line 6: broadcast Msg(prepare, curProposal, highQC)
@@ -206,36 +223,33 @@ public class HotStuffImpl {
 
         // Line 8: verify message from leader(curView)
         if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
-            System.err.println("[REPLICA" + id + "] Ignoring PREPARE from non-leader: " + msg.getFrom());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Ignoring PREPARE from non-leader: " + msg.getFrom());
             return;
         }
 
         if (msg.getNode() == null) {
-            System.err.println("[REPLICA" + id + "] Received PREPARE with null node from " + msg.getFrom() +
+            hsError("CONSENSUS", "[REPLICA" + id + "] Received PREPARE with null node from " + msg.getFrom() +
                                " for view " + msg.getViewNumber());
             return;
         }
 
-        System.out.println("[REPLICA" + id + "] Received PREPARE from leader " + msg.getFrom() + " for node " +
+        hsInfo("CONSENSUS", "[REPLICA" + id + "] Received PREPARE from leader " + msg.getFrom() + " for node " +
                            msg.getNode().getId());
         isActive = true;
 
         // Validate the command before storing
         String command = msg.getNode().getCommand();
         if (command == null) {
-            System.err.println("[REPLICA" + id + "] Received PREPARE with null command for view " +
+            hsError("CONSENSUS", "[REPLICA" + id + "] Received PREPARE with null command for view " +
                                msg.getViewNumber());
             return;
         }
 
-        System.out.println("[REPLICA" + id + "] Storing proposal for view " + msg.getViewNumber() + ": " + command);
-
         JsonObject proposedPayload = decodeBlockCommand(command);
-        System.out.println("[REPLICA" + id + "] Decoded proposed payload: " + proposedPayload);
         if (proposedPayload != null) {
             Block proposedBlock = extractBlock(proposedPayload);
             if (!isLeaderProposalValid(proposedBlock)) {
-                System.err.println("[REPLICA" + id + "] Rejecting PREPARE: leader proposed invalid or unknown transactions");
+                hsError("CONSENSUS", "[REPLICA" + id + "] Rejecting PREPARE: leader proposed invalid or unknown transactions");
                 nextView();
                 return;
             }
@@ -270,9 +284,7 @@ public class HotStuffImpl {
 
             sendTo(currentLeaderId(curRound.get()), MSG.serialize(voteMsg), 500);
             updateExpectedLeaderMessage(PHASE_PRECOMMIT, msg.getViewNumber());
-            System.out.println("[REPLICA" + id + "] Sent PREPARE_VOTE to leader");
-        } else {
-            System.out.println("[REPLICA" + id + "] Rejected PREPARE: extension check failed or unsafe node");
+            hsSuccess("CONSENSUS", "[REPLICA" + id + "] Sent PREPARE_VOTE to leader");
         }
     }
 
@@ -283,19 +295,19 @@ public class HotStuffImpl {
         if (!isLeader(curRound.get())) return;
 
         int view = curRound.get();
-        System.out.println("[LEADER" + id + "] Waiting for PREPARE vote quorum for view " + view +
+        hsInfo("QUORUM", "[LEADER" + id + "] Waiting for PREPARE vote quorum for view " + view +
                            " (timeout: " + currentTimeoutMs + "ms)...");
 
         // Line 12: wait for (n-f) PREPARE votes with timeout
         List<MSG> prepareVotes = waitForQuorum(PHASE_PREPARE_VOTE, view, currentTimeoutMs);
 
         if (prepareVotes.size() < n - f) {
-            System.out.println("[LEADER" + id + "] Timeout waiting for PREPARE votes, triggering view change");
+            hsError("TIMEOUT", "[LEADER" + id + "] Timeout waiting for PREPARE votes, triggering view change");
             nextView();
             return;
         }
 
-        System.out.println("[LEADER" + id + "] Got PREPARE quorum! Broadcasting PRE-COMMIT");
+        hsSuccess("CONSENSUS", "[LEADER" + id + "] Got PREPARE quorum! Broadcasting PRE-COMMIT");
 
         // Line 13: prepareQC ← QC(V): combine threshold SigShares into one signature
         byte[] voteContent = MSG.voteContentBytes(PHASE_PREPARE_VOTE, prepareVotes.get(0).getNode(), view);
@@ -304,12 +316,12 @@ public class HotStuffImpl {
             try {
                 shareList.add(ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()));
             } catch (Exception e) {
-                System.err.println("[LEADER" + id + "] Dropping malformed PREPARE_VOTE share from " + v.getFrom() +
+                hsError("CONSENSUS", "[LEADER" + id + "] Dropping malformed PREPARE_VOTE share from " + v.getFrom() +
                                    ": " + e.getMessage());
             }
         }
         if (shareList.size() < n - f) {
-            System.err.println("[LEADER" + id + "] Insufficient valid PREPARE_VOTE shares (" + shareList.size() + "/" +
+            hsError("CONSENSUS", "[LEADER" + id + "] Insufficient valid PREPARE_VOTE shares (" + shareList.size() + "/" +
                                (n - f) + "). Triggering view change.");
             nextView();
             return;
@@ -319,7 +331,7 @@ public class HotStuffImpl {
             combined = ThresholdCrypto.combineFirstValid(voteContent, shareList.toArray(new SigShare[0]),
                                                          Membership.getThresholdGroupKey());
         } catch (Exception e) {
-            System.err.println("[LEADER" + id + "] Failed to combine PREPARE_VOTE shares: " + e.getMessage() +
+            hsError("CONSENSUS", "[LEADER" + id + "] Failed to combine PREPARE_VOTE shares: " + e.getMessage() +
                                ". Triggering view change.");
             nextView();
             return;
@@ -343,16 +355,16 @@ public class HotStuffImpl {
 
         // Line 16: verify message from leader(curView) and matchingQC
         if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
-            System.err.println("[REPLICA" + id + "] Ignoring PRE-COMMIT from non-leader: " + msg.getFrom());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Ignoring PRE-COMMIT from non-leader: " + msg.getFrom());
             return;
         }
 
         if (!matchingQC(msg.getJustification(), PHASE_PREPARE_VOTE, curRound.get())) {
-            System.err.println("[REPLICA" + id + "] PRE-COMMIT QC does not match PREPARE phase");
+            hsError("CONSENSUS", "[REPLICA" + id + "] PRE-COMMIT QC does not match PREPARE phase");
             return;
         }
 
-        System.out.println("[REPLICA" + id + "] Received PRE-COMMIT from leader " + msg.getFrom());
+        hsInfo("CONSENSUS", "[REPLICA" + id + "] Received PRE-COMMIT from leader " + msg.getFrom());
         isActive = true;
 
         // Line 17: prepareQC ← m.justify
@@ -378,19 +390,19 @@ public class HotStuffImpl {
         if (!isLeader(curRound.get())) return;
 
         int view = curRound.get();
-        System.out.println("[LEADER" + id + "] Waiting for PRE-COMMIT vote quorum for view " + view +
+        hsInfo("QUORUM", "[LEADER" + id + "] Waiting for PRE-COMMIT vote quorum for view " + view +
                            " (timeout: " + currentTimeoutMs + "ms)...");
 
         // Line 20: wait for (n-f) PRE-COMMIT votes with timeout
         List<MSG> precommitVotes = waitForQuorum(PHASE_PRECOMMIT_VOTE, view, currentTimeoutMs);
 
         if (precommitVotes.size() < n - f) {
-            System.out.println("[LEADER" + id + "] Timeout waiting for PRE-COMMIT votes, triggering view change");
+            hsError("TIMEOUT", "[LEADER" + id + "] Timeout waiting for PRE-COMMIT votes, triggering view change");
             nextView();
             return;
         }
 
-        System.out.println("[LEADER" + id + "] Got PRE-COMMIT quorum! Broadcasting COMMIT");
+        hsSuccess("CONSENSUS", "[LEADER" + id + "] Got PRE-COMMIT quorum! Broadcasting COMMIT");
 
         // Line 21: precommitQC ← QC(V):  combine threshold SigShares
         byte[] voteContent = MSG.voteContentBytes(PHASE_PRECOMMIT_VOTE, precommitVotes.get(0).getNode(), view);
@@ -399,12 +411,12 @@ public class HotStuffImpl {
             try {
                 shareList.add(ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()));
             } catch (Exception e) {
-                System.err.println("[LEADER" + id + "] Dropping malformed PRECOMMIT_VOTE share from " + v.getFrom() +
+                hsError("CONSENSUS", "[LEADER" + id + "] Dropping malformed PRECOMMIT_VOTE share from " + v.getFrom() +
                                    ": " + e.getMessage());
             }
         }
         if (shareList.size() < n - f) {
-            System.err.println("[LEADER" + id + "] Insufficient valid PRECOMMIT_VOTE shares (" + shareList.size() +
+            hsError("CONSENSUS", "[LEADER" + id + "] Insufficient valid PRECOMMIT_VOTE shares (" + shareList.size() +
                                "/" + (n - f) + "). Triggering view change.");
             nextView();
             return;
@@ -414,7 +426,7 @@ public class HotStuffImpl {
             combined = ThresholdCrypto.combineFirstValid(voteContent, shareList.toArray(new SigShare[0]),
                                                          Membership.getThresholdGroupKey());
         } catch (Exception e) {
-            System.err.println("[LEADER" + id + "] Failed to combine PRECOMMIT_VOTE shares: " + e.getMessage() +
+            hsError("CONSENSUS", "[LEADER" + id + "] Failed to combine PRECOMMIT_VOTE shares: " + e.getMessage() +
                                ". Triggering view change.");
             nextView();
             return;
@@ -439,16 +451,16 @@ public class HotStuffImpl {
 
         // Line 24: verify message from leader(curView) and matchingQC
         if (!msg.getFrom().equals(currentLeaderId(curRound.get()))) {
-            System.err.println("[REPLICA" + id + "] Ignoring COMMIT from non-leader: " + msg.getFrom());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Ignoring COMMIT from non-leader: " + msg.getFrom());
             return;
         }
 
         if (!matchingQC(msg.getJustification(), PHASE_PRECOMMIT_VOTE, curRound.get())) {
-            System.err.println("[REPLICA" + id + "] COMMIT QC does not match PRE-COMMIT phase");
+            hsError("CONSENSUS", "[REPLICA" + id + "] COMMIT QC does not match PRE-COMMIT phase");
             return;
         }
 
-        System.out.println("[REPLICA" + id + "] Received COMMIT from leader " + msg.getFrom());
+        hsInfo("CONSENSUS", "[REPLICA" + id + "] Received COMMIT from leader " + msg.getFrom());
         isActive = true;
 
         // Line 25: lockedQC ← m.justify
@@ -474,19 +486,19 @@ public class HotStuffImpl {
         if (!isLeader(curRound.get())) return;
 
         int view = curRound.get();
-        System.out.println("[LEADER" + id + "] Waiting for COMMIT vote quorum for view " + view +
+        hsInfo("QUORUM", "[LEADER" + id + "] Waiting for COMMIT vote quorum for view " + view +
                            " (timeout: " + currentTimeoutMs + "ms)...");
 
         // Line 28: wait for (n-f) COMMIT votes with timeout
         List<MSG> commitVotes = waitForQuorum(PHASE_COMMIT_VOTE, view, currentTimeoutMs);
 
         if (commitVotes.size() < n - f) {
-            System.out.println("[LEADER" + id + "] Timeout waiting for COMMIT votes, triggering view change");
+            hsError("TIMEOUT", "[LEADER" + id + "] Timeout waiting for COMMIT votes, triggering view change");
             nextView();
             return;
         }
 
-        System.out.println("[LEADER" + id + "] Got COMMIT quorum! Broadcasting DECIDE");
+        hsSuccess("CONSENSUS", "[LEADER" + id + "] Got COMMIT quorum! Broadcasting DECIDE");
 
         // Line 29: commitQC ← QC(V): combine threshold SigShares
         byte[] voteContent = MSG.voteContentBytes(PHASE_COMMIT_VOTE, commitVotes.get(0).getNode(), view);
@@ -495,12 +507,12 @@ public class HotStuffImpl {
             try {
                 shareList.add(ThresholdCrypto.sigShareFromBytes(v.getPartialSignature()));
             } catch (Exception e) {
-                System.err.println("[LEADER" + id + "] Dropping malformed COMMIT_VOTE share from " + v.getFrom() +
+                hsError("CONSENSUS", "[LEADER" + id + "] Dropping malformed COMMIT_VOTE share from " + v.getFrom() +
                                    ": " + e.getMessage());
             }
         }
         if (shareList.size() < n - f) {
-            System.err.println("[LEADER" + id + "] Insufficient valid COMMIT_VOTE shares (" + shareList.size() + "/" +
+            hsError("CONSENSUS", "[LEADER" + id + "] Insufficient valid COMMIT_VOTE shares (" + shareList.size() + "/" +
                                (n - f) + "). Triggering view change.");
             nextView();
             return;
@@ -510,7 +522,7 @@ public class HotStuffImpl {
             combined = ThresholdCrypto.combineFirstValid(voteContent, shareList.toArray(new SigShare[0]),
                                                          Membership.getThresholdGroupKey());
         } catch (Exception e) {
-            System.err.println("[LEADER" + id + "] Failed to combine COMMIT_VOTE shares: " + e.getMessage() +
+            hsError("CONSENSUS", "[LEADER" + id + "] Failed to combine COMMIT_VOTE shares: " + e.getMessage() +
                                ". Triggering view change.");
             nextView();
             return;
@@ -534,28 +546,28 @@ public class HotStuffImpl {
     private void handleDecide(MSG msg) throws Exception {
         // Line 33: verify message from leader(curView) and matchingQC
         if (!msg.getFrom().equals(currentLeaderId(msg.getViewNumber()))) {
-            System.err.println("[REPLICA" + id + "] Ignoring DECIDE from non-leader: " + msg.getFrom());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Ignoring DECIDE from non-leader: " + msg.getFrom());
             return;
         }
 
         if (!matchingQC(msg.getJustification(), PHASE_COMMIT_VOTE, msg.getViewNumber())) {
-            System.err.println("[REPLICA" + id + "] DECIDE QC does not match COMMIT phase");
+            hsError("CONSENSUS", "[REPLICA" + id + "] DECIDE QC does not match COMMIT phase");
             return;
         }
 
         // Prevent double-execution if both the call from decidePhase and the loopback UDP
         // message reach here concurrently for the same view
         if (!decidedViews.add(msg.getViewNumber())) {
-            System.out.println("[" + id + "] View " + msg.getViewNumber() + " already decided, skipping duplicate.");
+            hsInfo("CONSENSUS", "[" + id + "] View " + msg.getViewNumber() + " already decided, skipping duplicate.");
             return;
         }
 
-        System.out.println("[" + id + "] Received DECIDE from " + msg.getFrom() + " for proposal " +
+        hsInfo("CONSENSUS", "[" + id + "] Received DECIDE from " + msg.getFrom() + " for proposal " +
                            msg.getJustification().getNode().getId());
         isActive = true;
 
         String committed = msg.getJustification().getNode().getCommand();
-        System.out.println("[" + id + "] Committing command: " + committed);
+        hsInfo("CONSENSUS", "[" + id + "] Committing command: " + committed);
 
         // A (valid) DECIDE always advances the HotStuff ledger.
         // Line 34: execute new commands through m.justify.node
@@ -566,7 +578,7 @@ public class HotStuffImpl {
         if (committedPayload != null) {
             Block block = extractBlock(committedPayload);
             if (block == null) {
-                System.err.println("[" + id + "] Invalid committed block payload");
+                hsError("CONSENSUS", "[" + id + "] Invalid committed block payload");
                 return;
             }
             
@@ -592,7 +604,7 @@ public class HotStuffImpl {
                 sendClientReply(d.getClientId(), d.getRequestId(), results);
             }
         }
-        System.out.println("[" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
+        hsSuccess("CONSENSUS", "[" + id + "] Committed proposal to ledger. Ledger size: " + ledger.size());
 
         // Update highQC and clean stored proposal for this view
         highQC = prepareQC;
@@ -607,7 +619,7 @@ public class HotStuffImpl {
      */
     private void resetTimeout() {
         currentTimeoutMs = MIN_TIMEOUT_MS;
-        System.out.println("[TIMEOUT] Reset timeout duration to " + MIN_TIMEOUT_MS + "ms");
+        hsInfo("TIMEOUT", "Reset timeout duration to " + MIN_TIMEOUT_MS + "ms");
     }
 
     /**
@@ -623,7 +635,7 @@ public class HotStuffImpl {
 
         // Reset timeout on a successful completion
         resetTimeout();
-        System.out.println("[VIEW-CHANGE" + id + "] Successful decide, advancing from view " + oldView + " to view " +
+        hsSuccess("VIEW", "[VIEW-CHANGE" + id + "] Successful decide, advancing from view " + oldView + " to view " +
                            newView);
 
         // In the new view replicas wait for PREPARE from the new leader
@@ -652,7 +664,7 @@ public class HotStuffImpl {
 
             // Double the timeout duration (exponential backoff)
             currentTimeoutMs = Math.min(currentTimeoutMs * 2, MAX_TIMEOUT_MS);
-            System.out.println("[VIEW-CHANGE" + id + "] Moving from view " + oldView + " to view " + newView +
+            hsInfo("VIEW", "[VIEW-CHANGE" + id + "] Moving from view " + oldView + " to view " + newView +
                                ". Next timeout duration: " + currentTimeoutMs + "ms");
 
             // In a new view, replicas wait for the PREPARE message from the new leader
@@ -678,7 +690,7 @@ public class HotStuffImpl {
         }
         // decidedViews is not cleared (UDP loopback DECIDE packet can arrive after
         // nextViewOnSuccess() advances curRound past V) so we need to drop it
-        System.out.println("[VIEW-CHANGE" + id + "] Cleaned up state for view " + view);
+        hsInfo("VIEW", "[VIEW-CHANGE" + id + "] Cleaned up state for view " + view);
     }
 
     /**
@@ -691,13 +703,13 @@ public class HotStuffImpl {
         MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, justify, targetView - 1, id);
         String leaderOfNextView = currentLeaderId(targetView);
 
-        System.out.println("[REPLICA" + id + "] Sending NEW_VIEW(view=" + (targetView - 1) + ") to leader " +
+        hsInfo("CONSENSUS", "[REPLICA" + id + "] Sending NEW_VIEW(view=" + (targetView - 1) + ") to leader " +
                            leaderOfNextView);
         sendTo(leaderOfNextView, MSG.serialize(newViewMsg), 500);
 
         // Ensure the leader sends a NEW_VIEW message to itself
         if (id.equals(leaderOfNextView)) {
-            System.out.println("[LEADER" + id + "] Sending NEW_VIEW to itself for view " + targetView);
+            hsInfo("CONSENSUS", "[LEADER" + id + "] Sending NEW_VIEW to itself for view " + targetView);
             onReceive(MSG.serialize(newViewMsg));
         }
     }
@@ -710,24 +722,24 @@ public class HotStuffImpl {
             QuorumCertificate emptyQC = new QuorumCertificate(null); // Empty QC for the first view
             MSG newViewMsg = new MSG(PHASE_NEW_VIEW, null, emptyQC, 0 - 1, id);
 
-            System.out.println("[REPLICA" + id + "] Sending NEW_VIEW to leader of view 0: " + leaderId);
+            hsInfo("CONSENSUS", "[REPLICA" + id + "] Sending NEW_VIEW to leader of view 0: " + leaderId);
             sendTo(leaderId, MSG.serialize(newViewMsg), 500);
         } catch (Exception e) {
-            System.err.println("[REPLICA" + id + "] Failed to send NEW_VIEW on boot: " + e.getMessage());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Failed to send NEW_VIEW on boot: " + e.getMessage());
         }
 
         if (isLeader(0)) {
-            System.out.println("[LEADER" + id + "] I am the leader for view 0, sending NEW_VIEW to myself");
+            hsInfo("CONSENSUS", "[LEADER" + id + "] I am the leader for view 0, sending NEW_VIEW to myself");
             
             // Wait for f + 1 NEW_VIEW messages
             List<MSG> newViewMessages = waitForQuorum(PHASE_NEW_VIEW, 0, currentTimeoutMs);
 
             if (newViewMessages.size() < n - f) {
-                System.out.println("[LEADER" + id + "] Timeout waiting for f + 1 NEW_VIEW messages. Aborting.");
+                hsError("TIMEOUT", "[LEADER" + id + "] Timeout waiting for f + 1 NEW_VIEW messages. Aborting.");
                 return;
             }
 
-            System.out.println("[LEADER" + id + "] Received f + 1 NEW_VIEW messages. Ready to start view 0.");
+            hsInfo("CONSENSUS", "[LEADER" + id + "] Received f + 1 NEW_VIEW messages. Ready to start view 0.");
         }
     }
 
@@ -746,12 +758,12 @@ public class HotStuffImpl {
 
         if (bestQC != null) {
             highQC = bestQC;
-            System.out.println("[LEADER" + id + "] Selected highQC from NEW_VIEW votes for view " + targetView +
+            hsInfo("CONSENSUS", "[LEADER" + id + "] Selected highQC from NEW_VIEW votes for view " + targetView +
                                " with viewNumber: " + bestQC.getViewNumber());
         } else {
             // Fallback to empty QC if no valid QCs found
             highQC = new QuorumCertificate(null);
-            System.out.println("[LEADER" + id + "] No valid QCs in NEW_VIEW votes, using empty highQC");
+            hsInfo("CONSENSUS", "[LEADER" + id + "] No valid QCs in NEW_VIEW votes, using empty highQC");
         }
     }
 
@@ -764,13 +776,10 @@ public class HotStuffImpl {
         MSG msg = MSG.deserialize(data);
         String typ = msg.getType();
 
-        System.out.println("[" + id + "] Received message with type " + typ + " from " + msg.getFrom() + " for view " +
-                           msg.getViewNumber());
-
         synchronized (curRound) {
             // Catch up to higher views if a valid leader message arrives
             if (msg.getViewNumber() > curRound.get()) {
-                System.out.println("[REPLICA" + id + "] Catching up to higher view " + msg.getViewNumber());
+                hsInfo("VIEW", "[REPLICA" + id + "] Catching up to higher view " + msg.getViewNumber());
                 curRound.set(msg.getViewNumber());
                 resetTimeout();  // Reset timeout for the new view
             }
@@ -780,9 +789,6 @@ public class HotStuffImpl {
                     if (matchingMsg(msg, PHASE_PREPARE, curRound.get())) {
                         storeMessage(msg);
                         handlePrepare(msg);
-                    } else {
-                        System.out.println("[REPLICA" + id + "] Ignoring PREPARE for view " + msg.getViewNumber() +
-                                           " (current view: " + curRound.get() + ")");
                     }
                     break;
                 case PHASE_PREPARE_VOTE:
@@ -843,25 +849,18 @@ public class HotStuffImpl {
                                         }
                                         clearOldProposals(targetView);
                                     } catch (Exception e) {
-                                        System.out.println("[LEADER" + id +
-                                                           "] Error during prepare phase: " + e.getMessage());
+                                        hsError("CONSENSUS", "[LEADER" + id +
+                                                            "] Error during prepare phase: " + e.getMessage());
                                     }
                                 } else {
-                                    System.out.println("[LEADER" + id +
-                                                       "] Waiting for quorum of NEW_VIEW messages. Have " +
-                                                       votes.size() + "/" + (n - f));
+                                    // waiting for additional NEW_VIEW messages
                                 }
-                            } else {
-                                System.out.println("[LEADER" + id + "] Queued NEW_VIEW for view " + targetView);
                             }
                         }
-                    } else {
-                        System.out.println("[REPLICA" + id + "] Ignoring NEW_VIEW for view " + msg.getViewNumber() +
-                                           " (current view: " + curRound.get() + ")");
                     }
                     break;
                 default:
-                    System.out.println("Unknown message type: " + typ);
+                    hsError("CONSENSUS", "Unknown message type: " + typ);
                     break;
             }
         }
@@ -876,25 +875,20 @@ public class HotStuffImpl {
     // Check if a proposal is safe to vote for, based on the lockedQC.
     private boolean safeNode(Node node, QuorumCertificate qc) {
         if (node == null) {
-            System.err.println("[DEBUG" + id + "] safeNode: node is null. Rejecting.");
+            hsError("CONSENSUS", "safeNode: node is null. Rejecting.");
             return false;
         }
         if (lockedQC == null || lockedQC.getNode() == null) {
-            System.out.println("[DEBUG" + id + "] safeNode: No lockedQC or lockedQC.node is null. Node is safe.");
             return true;
         }
 
         // Check if node extends from (is descendant of) lockedQC.node
         if (extendsFrom(node, lockedQC.getNode())) {
-            System.out.println("[DEBUG" + id + "] safeNode: Node extends from lockedQC.node. Node is safe.");
             return true;
         }
 
         // Or if the QC has a higher view number than lockedQC
-        boolean isSafe = qc != null && qc.getViewNumber() > lockedQC.getViewNumber();
-        System.out.println("[DEBUG" + id + "] safeNode: Node is " + (isSafe ? "safe" : "unsafe") + ". lockedQC.view=" +
-                           lockedQC.getViewNumber() + ", qc.view=" + (qc != null ? qc.getViewNumber() : "null"));
-        return isSafe;
+        return qc != null && qc.getViewNumber() > lockedQC.getViewNumber();
     }
 
     // Check if node extends from (is a descendant of) ancestor.
@@ -927,7 +921,7 @@ public class HotStuffImpl {
             byte[] voteContent = MSG.voteContentBytes(qc.getType(), qc.getNode(), qc.getViewNumber());
             return ThresholdCrypto.verify(voteContent, qc.getCombinedSignature(), Membership.getThresholdGroupKey());
         } catch (Exception e) {
-            System.err.println("[REPLICA" + id + "] QC signature verification failed: " + e.getMessage());
+            hsError("CONSENSUS", "[REPLICA" + id + "] QC signature verification failed: " + e.getMessage());
             return false;
         }
     }
@@ -938,19 +932,13 @@ public class HotStuffImpl {
         long startTime = System.currentTimeMillis();
         int currentToken = interruptToken.get();
 
-        System.out.println("[QUORUM" + id + "] Waiting for " + type + " quorum (view=" + viewNumber +
-                           ", timeout=" + timeoutMs + "ms, need " + (n - f) + " messages)");
-
         while (System.currentTimeMillis() - startTime < timeoutMs) {
             synchronized (messages) {
                 for (MSG msg : messages.values()) {
                     if (matchingMsg(msg, type, viewNumber) && !quorumMessages.contains(msg)) {
                         quorumMessages.add(msg);
-                        System.out.println("[QUORUM" + id + "] Collected " + quorumMessages.size() + "/" + (n - f) +
-                                           " messages for " + type);
 
                         if (quorumMessages.size() >= n - f) {
-                            System.out.println("[QUORUM" + id + "] Quorum reached for " + type);
                             // Return any additional messages already buffered so the
                             // leader has extra candidates if one partial signature turns out invalid.
                             for (MSG extra : messages.values()) {
@@ -966,20 +954,19 @@ public class HotStuffImpl {
 
             // Abort if the interrupt token has changed
             if (interruptToken.get() != currentToken) {
-                System.out.println("[QUORUM" + id + "] Aborting quorum wait due to view change");
                 return quorumMessages;
             }
 
             try {
                 Thread.sleep(10);  // Avoid busy wait
             } catch (InterruptedException e) {
-                System.out.println("[QUORUM" + id + "] Interrupted while waiting for " + type);
+                hsError("QUORUM", "[QUORUM" + id + "] Interrupted while waiting for " + type);
                 return quorumMessages;
             }
         }
 
         // Returns collected messages even if quorum not reached in timeout case
-        System.out.println("[TIMEOUT" + id + "] Timeout while waiting for " + type + " quorum for view " + viewNumber +
+        hsError("TIMEOUT", "[TIMEOUT" + id + "] Timeout while waiting for " + type + " quorum for view " + viewNumber +
                            " (collected " + quorumMessages.size() + "/" + (n - f) + ")");
         return quorumMessages;
     }
@@ -1000,7 +987,6 @@ public class HotStuffImpl {
     // Broadcasts a message to all members of the replica group
     private void broadcast(byte[] msg, int timeoutMs) throws Exception {
         MSG deserializedMsg = MSG.deserialize(msg);
-        System.out.println("\n[LEADER" + id + "]Broadcasting to all members: \n" + deserializedMsg);
         for (String m : members) {
             if (id.equals(m)) {
                 sendTo(m, msg, timeoutMs);
@@ -1012,7 +998,7 @@ public class HotStuffImpl {
                 try {
                     sendTo(m, msg, timeoutMs);
                 } catch (Exception e) {
-                    System.err.println("[LEADER" + id + "] Failed sending " + deserializedMsg.getType() + " to " + m +
+                    hsError("CONSENSUS", "[LEADER" + id + "] Failed sending " + deserializedMsg.getType() + " to " + m +
                                        ": " + e.getMessage());
                 }
             }, "broadcast-" + id + "-" + deserializedMsg.getType() + "-" + m);
@@ -1031,20 +1017,6 @@ public class HotStuffImpl {
         Integer port = ports.get(destId);
         if (host == null || port == null) return;
 
-        // Attempt to determine the type of the serialized object for logging
-        try {
-            Object deserializedObj = CryptoUtils.deserialize(data, data.length);
-            if (deserializedObj instanceof MSG) {
-                System.out.println("\n(sendTo" + id + "] Sending MSG to " + destId + ": " + deserializedObj);
-            } else if (deserializedObj instanceof ClientCommand) {
-                System.out.println("\n(sendTo" + id + "] Sending ClientCommand to " + destId + ": " + deserializedObj);
-            } else {
-                System.out.println("\n(sendTo" + id + "] Sending unknown object to " + destId);
-            }
-        } catch (Exception e) {
-            System.out.println("\n(sendTo" + id + "] Unable to determine object type for logging.");
-        }
-
         // Send the data using APL
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
@@ -1059,7 +1031,6 @@ public class HotStuffImpl {
         Integer port = clientPorts.get(clientId);
         if (host == null || port == null) return;
 
-        System.out.println("\n(sendToClient" + id + "] Sending data to client " + clientId);
         AuthenticatedPerfectLink.sendWithAck(host, port, data, id, privKey, timeoutMs);
     }
 
@@ -1073,7 +1044,7 @@ public class HotStuffImpl {
 
         // verify client signature
         if (!verifyClientRequest(req)) {
-            System.err.println("[REPLICA" + id + "] Invalid client request signature from " + req.getClientId());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Invalid client request signature from " + req.getClientId());
             return;
         }
 
@@ -1098,12 +1069,12 @@ public class HotStuffImpl {
         if (parsedTx != null) {
             // Add to local mempool instead of blockchain
             mempool.add(parsedTx);
-            System.out.println("[REPLICA" + id + "] Added tx to mempool: " + parsedTx.getFrom() + " -> " +
+            hsInfo("MEMPOOL", "[REPLICA" + id + "] Added tx to mempool: " + parsedTx.getFrom() + " -> " +
                                parsedTx.getTo() + " : " + parsedTx.getValue());
         }
 
         requestQueue.offer(req);
-        System.out.println("Queued client request: " + req.getRequestId());
+        hsInfo("CLIENT", "Queued client request: " + req.getRequestId());
     }
 
     private boolean isNonceQueryCommand(String command) {
@@ -1136,14 +1107,14 @@ public class HotStuffImpl {
     private void sendClientReply(String clientId, String requestId, List<TxResult> results) {
         try {
             for (TxResult res : results) {
-                System.out.println("Notifying client " + clientId + " about execution of request " + requestId);
+                hsInfo("CLIENT", "Notifying client " + clientId + " about execution of request " + requestId);
                 ClientReply rep = new ClientReply(id, requestId, curRound.get(), res);
                 byte[] sig = CryptoUtils.sign(rep.signingBytes(), privKey);
                 rep.setSignature(sig);
                 sendToClient(clientId, CryptoUtils.serializeObject(rep), 500);
             }
         } catch (Exception e) {
-            System.err.println("[REPLICA" + id + "] Failed sending client reply: " + e.getMessage());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Failed sending client reply: " + e.getMessage());
         }
     }
 
@@ -1154,24 +1125,20 @@ public class HotStuffImpl {
             rep.setSignature(sig);
             sendToClient(clientId, CryptoUtils.serializeObject(rep), 500);
         } catch (Exception e) {
-            System.err.println("[REPLICA" + id + "] Failed sending query reply: " + e.getMessage());
+            hsError("CONSENSUS", "[REPLICA" + id + "] Failed sending query reply: " + e.getMessage());
         }
     }
 
     // Starts a thread that processes commands from the queue sequentially.
     private void startCommandProcessor() {
         commandProcessorThread = new Thread(() -> {
-            System.out.println("[PROCESSOR" + id + "] Command processor started");
             while (running) {
                 try {
                     // blocks until a command is available
                     ClientRequest req = requestQueue.take();
 
-                    System.out.println("[PROCESSOR" + id + "] Processing request: " + req.getRequestId());
-
                     // Only leader proposes; non-leaders await consensus
                     if (!isLeader(curRound.get())) {
-                        System.out.println("[PROCESSOR" + id + "] Not leader for current view, skipping proposal");
                         continue;
                     }
 
@@ -1199,16 +1166,13 @@ public class HotStuffImpl {
                     // blocks until the full consensus round completes
                     preparePhase(encodedCommand, 5000);
 
-                    System.out.println("[PROCESSOR" + id + "] Consensus completed for block " +
+                    hsSuccess("CLIENT", "[PROCESSOR" + id + "] Consensus completed for block " +
                                        candidateBlock.getNumber());
                 } catch (InterruptedException e) {
-                    if (running) {
-                        System.out.println("[PROCESSOR" + id + "] Interrupted: " + e.getMessage());
-                    }
                     break;
                 } catch (Exception e) {
                     if (running) {
-                        System.err.println("[PROCESSOR" + id + "] Error processing request: " + e.getMessage());
+                        hsError("CONSENSUS", "[PROCESSOR" + id + "] Error processing request: " + e.getMessage());
                         e.printStackTrace();
                     }
                 }
@@ -1221,7 +1185,7 @@ public class HotStuffImpl {
     // Replica-side timeout monitor for leader messages.
     private void startReplicaPhaseTimeoutMonitor() {
         replicaPhaseTimeoutMonitorThread = new Thread(() -> {
-            System.out.println("[REPLICA-TIMEOUT" + id + "] Replica phase timeout monitor started");
+            hsInfo("TIMEOUT", "[REPLICA-TIMEOUT" + id + "] Replica phase timeout monitor started");
             while (running) {
                 try {
                     if (isLeader(curRound.get()) || !isActive) {
@@ -1241,9 +1205,9 @@ public class HotStuffImpl {
                         expectedLeaderMessageView == expectedViewSnapshot &&
                         expectedLeaderMessageType.equals(expectedTypeSnapshot) &&
                         expectedLeaderMessageSinceMs == waitStartedAtSnapshot) {
-                        System.out.println("[TIMEOUT" + id + "] Replica timeout while waiting for leader message " +
+                        hsError("TIMEOUT", "[TIMEOUT" + id + "] Replica timeout while waiting for leader message " +
                                            expectedTypeSnapshot + " in view " + viewSnapshot);
-                        System.out.println("[REPLICA-TIMEOUT" + id +
+                        hsInfo("TIMEOUT", "[REPLICA-TIMEOUT" + id +
                                            "] Triggering nextView due to timeout waiting for " +
                                            expectedTypeSnapshot + " in view " + viewSnapshot);
                         nextView();
@@ -1252,12 +1216,12 @@ public class HotStuffImpl {
                     Thread.sleep(100);
                 } catch (InterruptedException e) {
                     if (running) {
-                        System.out.println("[REPLICA-TIMEOUT" + id + "] Interrupted: " + e.getMessage());
+                        hsInfo("TIMEOUT", "[REPLICA-TIMEOUT" + id + "] Interrupted: " + e.getMessage());
                     }
                     break;
                 } catch (Exception e) {
                     if (running) {
-                        System.err.println("[REPLICA-TIMEOUT" + id + "] Error: " + e.getMessage());
+                        hsError("CONSENSUS", "[REPLICA-TIMEOUT" + id + "] Error: " + e.getMessage());
                     }
                 }
             }
@@ -1269,7 +1233,7 @@ public class HotStuffImpl {
     // Clears proposals for views older than the current view
     private void clearOldProposals(int currentView) {
         storedProposals.keySet().removeIf(view -> view < currentView - 1);
-        System.out.println("[REPLICA" + id + "] Cleared proposals for views older than " + (currentView - 1));
+        hsInfo("VIEW", "[REPLICA" + id + "] Cleared proposals for views older than " + (currentView - 1));
     }
 
     private List<ClientRequest> collectLeaderBatch(ClientRequest first,
@@ -1299,7 +1263,7 @@ public class HotStuffImpl {
         try {
             return ClientRequest.decodeTransaction(command);
         } catch (Exception e) {
-            System.err.println("[HotStuffImpl] Failed to parse transaction command: " + e.getMessage());
+            hsError("CONSENSUS", "[HotStuffImpl] Failed to parse transaction command: " + e.getMessage());
             return null;
         }
     }
@@ -1307,7 +1271,7 @@ public class HotStuffImpl {
     // Build a block from the local mempool, selecting txs by gas price under block gas limit.
     private synchronized Block buildBlockFromMempool() {
         if (mempool.size() == 0) {
-            System.out.println("[LEADER" + id + "] Mempool empty, cannot build block");
+            hsInfo("MEMPOOL", "[LEADER" + id + "] Mempool empty, cannot build block");
             return null;
         }
 
@@ -1323,8 +1287,6 @@ public class HotStuffImpl {
 
         // Sort transactions deterministically using the same comparator as isLeaderProposalValid
         candidates.sort(this::deterministicTxComparator);
-        System.out.println("[buildBlockFromMempool] candidates: " + candidates);
-
         // Select valid transactions while enforcing per-sender nonce order and block gas cap
         Map<String, Long> expectedNonces = new HashMap<>();
         List<Transaction> selected = new ArrayList<>();
@@ -1333,13 +1295,11 @@ public class HotStuffImpl {
         for (Transaction tx : candidates) {
             long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
             if (tx.getNonce() != expectedNonce) {
-                System.out.println("[buildBlockFromMempool] Invalid nonce for tx from " + tx.getFrom() + " nonce: " + tx.getNonce() + ", expected: " + expectedNonce);
                 continue;
             }
 
             long txGasLimit = tx.getGasLimit();
             if (selectedGasLimit + txGasLimit > LEADER_MAX_BLOCK_GAS_LIMIT) {
-                System.out.println("[buildBlockFromMempool] Skipping tx from " + tx.getFrom() + " due to gas limit");
                 continue;
             }
 
@@ -1347,13 +1307,11 @@ public class HotStuffImpl {
                 selected.add(tx);
                 selectedGasLimit += txGasLimit;
                 expectedNonces.put(tx.getFrom(), expectedNonce + 1);
-                System.out.println("[buildBlockFromMempool] Selected tx from " + tx.getFrom() + " with nonce " + tx.getNonce() +
-                               " and gas price " + tx.getGasPrice());
             }
         }
 
         if (selected.isEmpty()) {
-            System.out.println("[LEADER" + id + "] No valid txs in mempool for block");
+            hsInfo("MEMPOOL", "[LEADER" + id + "] No valid txs in mempool for block");
             return null;
         }
 
@@ -1361,7 +1319,7 @@ public class HotStuffImpl {
         String blockHash = String.valueOf((blockNumber + previousHash + selected.toString()).hashCode());
         String coinbase = Membership.getCanonicalAddress(id);
         Block block = new Block(blockNumber, blockHash, previousHash, selected, coinbase);
-        System.out.println("[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() +
+        hsSuccess("MEMPOOL", "[LEADER" + id + "] Built block " + blockNumber + " with " + selected.size() +
                        " txs from mempool (gasLimit=" + selectedGasLimit + "/" +
                        LEADER_MAX_BLOCK_GAS_LIMIT + ") with coinbase: " + coinbase);
         return block;
@@ -1415,26 +1373,26 @@ public class HotStuffImpl {
     protected Block extractBlock(JsonObject payload) {
         try {
             if (payload == null || !payload.has("block")) {
-                System.err.println("[extractBlock] Block command payload missing 'block' field");
+                hsError("CONSENSUS", "[extractBlock] Block command payload missing 'block' field");
                 return null;
             }
             return gson.fromJson(payload.get("block"), Block.class);
         } catch (Exception e) {
-            System.err.println("[extractBlock] Error occurred while extracting block: " + e.getMessage());
+            hsError("CONSENSUS", "[extractBlock] Error occurred while extracting block: " + e.getMessage());
             return null;
         }
     }
 
     protected boolean isLeaderProposalValid(Block block) {
         if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
-            System.out.println("[REPLICA" + id + "] Block is empty");
+            hsInfo("CONSENSUS", "[REPLICA" + id + "] Block is empty");
             return false;
         }
 
         // Verify coinbase address matches the leader's address
         String expectedCoinbase = Membership.getCanonicalAddress(currentLeaderId(curRound.get()));
         if (!block.getCoinbase().equals(expectedCoinbase)) {
-            System.err.println("[REPLICA" + id + "] Invalid coinbase address: " + block.getCoinbase() +
+            hsError("CONSENSUS", "[REPLICA" + id + "] Invalid coinbase address: " + block.getCoinbase() +
                             ", expected: " + expectedCoinbase);
             return false;
         }
@@ -1449,7 +1407,7 @@ public class HotStuffImpl {
 
         // Check if the leader's order matches the deterministic order
         if (!transactions.equals(reorderedTransactions)) {
-            System.err.println("[REPLICA" + id + "] Leader proposed invalid transaction order");
+            hsError("CONSENSUS", "[REPLICA" + id + "] Leader proposed invalid transaction order");
             return false;
         }
 
@@ -1457,7 +1415,7 @@ public class HotStuffImpl {
 
             // This is replicated identically on all nodes
             if (!blockchain.isTransactionValidByState(candidate, false)) {
-                System.err.println("[REPLICA" + id + "] Leader proposed invalid transaction: " + candidate.getFrom());
+                hsError("CONSENSUS", "[REPLICA" + id + "] Leader proposed invalid transaction: " + candidate.getFrom());
                 return false;
             }
 
@@ -1467,7 +1425,7 @@ public class HotStuffImpl {
                 key -> blockchain.getAccountNonce(key));
             
             if (candidate.getNonce() != expectedNonce) {
-                System.err.println("[REPLICA" + id + "] Nonce mismatch in block for " + candidate.getFrom() + 
+                hsError("CONSENSUS", "[REPLICA" + id + "] Nonce mismatch in block for " + candidate.getFrom() + 
                                    ": expected " + expectedNonce + ", got " + candidate.getNonce());
                 return false;
             }

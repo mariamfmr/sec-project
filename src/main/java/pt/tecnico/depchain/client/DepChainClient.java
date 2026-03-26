@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.evm.Transaction;
 import pt.tecnico.depchain.membership.Membership;
@@ -22,11 +21,29 @@ import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 public class DepChainClient implements Closeable {
     private static final String NONCE_QUERY_PREFIX = "READ_NONCE::";
 
+    // ANSI colors for client log readability
+    private static final String ANSI_RESET = "\u001B[0m";
+    private static final String ANSI_CYAN = "\u001B[36m";
+    private static final String ANSI_GREEN = "\u001B[32m";
+    private static final String ANSI_RED = "\u001B[31m";
+
     private final String clientId;
     private final KeyPair keyPair;
     private final AuthenticatedPerfectLink apl;
     private final Map<String, Integer> replyCounts = new HashMap<>();
     private final Map<String, List<ClientReply>> repliesByRequest = new HashMap<>();
+
+    private void cInfo(String scope, String msg) {
+        System.out.println(ANSI_CYAN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void cSuccess(String scope, String msg) {
+        System.out.println(ANSI_GREEN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void cError(String scope, String msg) {
+        System.err.println(ANSI_RED + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
+    }
 
     public DepChainClient(String clientId, KeyPair keyPair) throws Exception {
         this.clientId = clientId;
@@ -56,20 +73,14 @@ public class DepChainClient implements Closeable {
 
                     // Verify the reply
                     if (verifyReply(reply)) {
-                        synchronized (System.out) {
-                            System.out.println("\n[CLIENT] Received valid reply: " + reply);
-                        }
+                        cSuccess("REPLY", "Received valid reply: " + reply);
                         trackReply(reply);
                     } else {
-                        synchronized (System.out) {
-                            System.err.println("\n[CLIENT] Received invalid reply: " + reply);
-                        }
+                        cError("REPLY", "Received invalid reply: " + reply);
                     }
                 }
             } catch (Exception e) {
-                synchronized (System.out) {
-                    System.err.println("\n[CLIENT] Error receiving reply: " + e.getMessage());
-                }
+                cError("REPLY", "Error receiving reply: " + e.getMessage());
             }
         }).start();
     }
@@ -102,9 +113,9 @@ public class DepChainClient implements Closeable {
 
             try {
                 AuthenticatedPerfectLink.sendWithAck(host, port, payload, clientId, keyPair.getPrivate(), (int) timeoutMs);
-                System.out.println("[CLIENT] Request sent to replica: " + host + ":" + port);
+                cInfo("REQUEST", "Request sent to replica: " + host + ":" + port);
             } catch (Exception e) {
-                System.err.println("[CLIENT] Failed to send request to replica " + replicaId + ": " + e.getMessage());
+                cError("REQUEST", "Failed to send request to replica " + replicaId + ": " + e.getMessage());
             }
         }
 
@@ -112,7 +123,7 @@ public class DepChainClient implements Closeable {
         ClientReply reply = awaitReply(req.getRequestId(), timeoutMs);
 
         // Return the request ID if the request is committed
-        System.out.println("[CLIENT] Received f + 1 matching replies. Request committed.");
+        cSuccess("REQUEST", "Received f + 1 matching replies. Request committed.");
         return req.getRequestId();
     }
 
@@ -186,7 +197,7 @@ public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception
         int requiredReplies = f + 1;
         int receivedReplies = 0;
 
-        System.out.println("[CLIENT] Waiting for " + requiredReplies + " replies for nonce query. Request ID: " + requestId);
+        cInfo("NONCE", "Waiting for " + requiredReplies + " replies for nonce query. Request ID: " + requestId);
 
         long startTime = System.currentTimeMillis();
         synchronized (this) {

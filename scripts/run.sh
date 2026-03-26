@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -euo pipefail
+
 open_terminal() {
 	local command="$1"
 	local workdir
@@ -33,6 +35,10 @@ launch_client() {
 	local id="$1"
 	open_terminal "mvn exec:java -Dexec.mainClass='pt.tecnico.depchain.client.ClientMain' -Dexec.args='$id'"
 }
+
+echo "[run.sh] Building project (protobuf + compile) before launching processes..."
+mvn -q -DskipTests generate-sources compile
+echo "[run.sh] Build complete. Launching replicas and clients..."
 
 launch_replica "replica1" "9001"
 launch_replica "replica2" "9002"
