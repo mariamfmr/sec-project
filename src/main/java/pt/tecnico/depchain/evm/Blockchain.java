@@ -613,9 +613,17 @@ public class Blockchain {
                     blockNumber = 0;
                 }
 
+                if (root.has("previousHash")) {
+                    previousHash = root.get("previousHash").getAsString();
+                    System.out.println("[Blockchain] Loaded previous hash: " + previousHash);
+                } else {
+                    System.err.println("[Blockchain] Previous hash not found in state file. Defaulting to 0.");
+                    previousHash = "0";
+                }
+
                 for (Map.Entry<String, com.google.gson.JsonElement> entry : root.entrySet()) {
                     String address = entry.getKey();
-                    if (address.equals("blockNumber")) {
+                    if (address.equals("blockNumber") || address.equals("previousHash")) {
                         continue; 
                     }
 
@@ -704,6 +712,12 @@ public class Blockchain {
             }
             
             if (stateLoaded) {
+                if (chain.isEmpty()) {
+                    long headNumber = Math.max(0L, blockNumber - 1L);
+                    String headHash = (previousHash == null || previousHash.isEmpty()) ? "0" : previousHash;
+                    String headPrevHash = "0";
+                    chain.add(new Block(headNumber, headHash, headPrevHash, List.of(), Membership.getAddress(id)));
+                }
                 System.out.println("[Blockchain] State already loaded. Skipping genesis initialization.");
                 return;
             }
@@ -800,6 +814,7 @@ public class Blockchain {
     private void persistState() {
         Map<String, Object> state = new HashMap<>();
         state.put("blockNumber", blockNumber); 
+        state.put("previousHash", previousHash);
         for (String address : knownAddresses) {
             MutableAccount account = evmWorld.getAccount(toEvmAddress(address));
             if (account != null) {
