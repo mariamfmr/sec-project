@@ -12,7 +12,7 @@ public final class SequenceManager {
     public static long next(String id) {
         AtomicLong counter = counters.computeIfAbsent(id, k -> new AtomicLong(0));
         long seq = counter.incrementAndGet();
-        System.out.println("[SEQ] " + id + " -> " + seq + " thread=" + Thread.currentThread().getName());
+        // System.out.println("[SEQ] " + id + " -> " + seq + " thread=" + Thread.currentThread().getName());
         return seq;
     }
 }
