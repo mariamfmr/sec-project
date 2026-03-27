@@ -12,15 +12,19 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.UUID;
 
+/**
+ * ClientRequest represents a request sent by a client to the service, containing the client's command and metadata.
+ */
 public class ClientRequest implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private final String clientId;
     private final String requestId;
-    private final String command; // Serialized transaction as Base64 string
+    private final String command;
     private final long timestamp;
     private byte[] signature;
 
+    // Constructs a new ClientRequest with the given client ID, command string, and automatically generated request ID and timestamp.
     public ClientRequest(String clientId, String command) {
         this.clientId = clientId;
         this.command = command;
@@ -28,6 +32,7 @@ public class ClientRequest implements Serializable {
         this.timestamp = System.currentTimeMillis();
     }
 
+    // Constructs a new ClientRequest with the given client ID, request ID, command string, and timestamp.
     public byte[] signingBytes() {
         String s = clientId + "|" + requestId + "|" + command + "|" + timestamp;
         return s.getBytes(StandardCharsets.UTF_8);
@@ -57,7 +62,6 @@ public class ClientRequest implements Serializable {
         this.signature = signature;
     }
 
-    // Encodes a serialized transaction into a Base64 string
     public static String encodeTransaction(Transaction transaction) throws Exception {
         String type = transaction instanceof ExternalTransaction ? "EXTERNAL" : "CONTRACT";
         byte[] serialized = CryptoUtils.serializeObject(transaction);

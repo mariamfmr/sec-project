@@ -9,8 +9,8 @@ import java.nio.charset.StandardCharsets;
  * ClientReply represents a reply sent by a replica to the client in response to a command.
  */
 public class ClientReply implements Serializable {
+    
     private static final long serialVersionUID = 1L;
-
     private final String replicaId;
     private final String requestId;
     private final long view;

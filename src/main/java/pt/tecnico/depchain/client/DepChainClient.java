@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.evm.Transaction;
 import pt.tecnico.depchain.membership.Membership;
@@ -33,6 +34,46 @@ public class DepChainClient implements Closeable {
     private final Map<String, Integer> replyCounts = new HashMap<>();
     private final Map<String, List<ClientReply>> repliesByRequest = new HashMap<>();
 
+    private static final class ReplyFingerprint {
+        private final long view;
+        private final boolean executed;
+        private final String opcode;
+        private final String returnData;
+
+        private ReplyFingerprint(long view, boolean executed, String opcode, String returnData) {
+            this.view = view;
+            this.executed = executed;
+            this.opcode = opcode;
+            this.returnData = returnData;
+        }
+
+        static ReplyFingerprint from(ClientReply reply) {
+            return new ReplyFingerprint(reply.getView(), reply.isExecuted(), reply.getOpcode(), reply.getReturnData());
+        }
+
+        boolean matches(ClientReply reply) {
+            return this.view == reply.getView()
+                && this.executed == reply.isExecuted()
+                && Objects.equals(this.opcode, reply.getOpcode())
+                && Objects.equals(this.returnData, reply.getReturnData());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof ReplyFingerprint that)) return false;
+            return view == that.view
+                && executed == that.executed
+                && Objects.equals(opcode, that.opcode)
+                && Objects.equals(returnData, that.returnData);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(view, executed, opcode, returnData);
+        }
+    }
+
     private void cInfo(String scope, String msg) {
         System.out.println(ANSI_CYAN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
     }
@@ -51,13 +92,16 @@ public class DepChainClient implements Closeable {
         this.apl = AuthenticatedPerfectLink.createDefault();
     }
 
+    // Tracks a received reply by updating the reply counts and storing the reply for the given request ID.
     protected synchronized void trackReply(ClientReply reply) {
+
         String requestId = reply.getRequestId();
         replyCounts.put(requestId, replyCounts.getOrDefault(requestId, 0) + 1);
         repliesByRequest.computeIfAbsent(requestId, k -> new ArrayList<>()).add(reply);
         notifyAll();
     }
 
+    // Returns the count of replies received for the given request ID.
     private synchronized int getReplyCount(String requestId) {
         return replyCounts.getOrDefault(requestId, 0);
     }
@@ -65,10 +109,16 @@ public class DepChainClient implements Closeable {
     // Listen for replies from replicas in a separate thread
     public void listenForReplies() {
         new Thread(() -> {
+
+            // Create a socket to listen for replies from replicas
             try (DatagramSocket socket = new DatagramSocket(Membership.getClientPort(clientId))) {
                 while (true) {
+
+                    // Receive a message from a replica using APL
                     Message msg = apl.aplReceive(socket, clientId, keyPair.getPrivate());
                     byte[] data = msg.getMsg().toByteArray();
+
+                    // Deserialize the ClientReply from the received data
                     ClientReply reply = (ClientReply) CryptoUtils.deserialize(data, data.length);
 
                     // Verify the reply
@@ -85,21 +135,27 @@ public class DepChainClient implements Closeable {
         }).start();
     }
 
+    // Verifies the authenticity of a received ClientReply by checking its signature against the replica's public key.
     private boolean verifyReply(ClientReply reply) {
         try {
+            // Get the public key of the replica that sent the reply
             PublicKey replicaKey = Membership.getPublicKey(reply.getReplicaId());
             if (replicaKey == null || reply.getSignature() == null) return false;
 
+            // Verify the signature of the reply using the replica's public key
             Signature verifier = Signature.getInstance("SHA256withECDSA");
             verifier.initVerify(replicaKey);
             verifier.update(reply.signingBytes());
+
             return verifier.verify(reply.getSignature());
         } catch (Exception e) {
             return false;
         }
     }
 
+    // Appends a command to the blockchain by sending a ClientRequest to all replicas and waiting for f + 1 matching replies.
     public String append(String command, long timeoutMs) throws Exception {
+
         // Create a request and sign it
         ClientRequest req = new ClientRequest(clientId, command);
         req.setSignature(CryptoUtils.sign(req.signingBytes(), keyPair.getPrivate()));
@@ -127,19 +183,27 @@ public class DepChainClient implements Closeable {
         return req.getRequestId();
     }
 
+// Waits for f + 1 matching replies for the given request ID within the specified timeout and returns one of the matching replies.
 public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception {
+
     long startTime = System.currentTimeMillis();
+
     synchronized (this) {
+
         while (System.currentTimeMillis() - startTime < timeoutMs) {
-            Map<String, Integer> replyCounts = countMatchingReplies(requestId);
-            for (Map.Entry<String, Integer> entry : replyCounts.entrySet()) {
-                // Handle null returnData as a valid value
-                String returnData = entry.getKey();
+
+            // Count the number of matching replies for the request ID
+            Map<ReplyFingerprint, Integer> replyCounts = countMatchingReplies(requestId);
+
+            for (Map.Entry<ReplyFingerprint, Integer> entry : replyCounts.entrySet()) {
+
+                ReplyFingerprint fingerprint = entry.getKey();
+
                 if (entry.getValue() >= getRequiredReplies()) {
+
                     // Find the matching reply and return it
                     for (ClientReply reply : repliesByRequest.get(requestId)) {
-                        if ((returnData == null && reply.getReturnData() == null) ||
-                            (returnData != null && returnData.equals(reply.getReturnData()))) {
+                        if (fingerprint.matches(reply)) {
                             return reply;
                         }
                     }
@@ -150,45 +214,26 @@ public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception
     }
     throw new Exception("[CLIENT] Timeout waiting for f+1 matching replies for request " + requestId);
 }
-    private Map<String, Integer> countMatchingReplies(String requestId) {
-        Map<String, Integer> replyCounts = new HashMap<>();
+    // Counts the number of matching replies for a given request ID by grouping replies with the same result tuple.
+    private Map<ReplyFingerprint, Integer> countMatchingReplies(String requestId) {
+        Map<ReplyFingerprint, Integer> replyCounts = new HashMap<>();
         List<ClientReply> replies = repliesByRequest.get(requestId);
         if (replies != null) {
             for (ClientReply reply : replies) {
-                if (reply.isExecuted()) { // TODO , necessary?
-                    replyCounts.put(reply.getReturnData(), replyCounts.getOrDefault(reply.getReturnData(), 0) + 1);
-                }
+                ReplyFingerprint key = ReplyFingerprint.from(reply);
+                replyCounts.put(key, replyCounts.getOrDefault(key, 0) + 1);
             }
         }
         return replyCounts;
     }
 
+    // Calculates the number of matching replies required to consider a request as committed based on the number of replicas in the system.
     private int getRequiredReplies() {
         int f = (Membership.getReplicaMembersPorts().size() - 1) / 3;
         return f + 1;
     }
 
-    private ClientReply getBestReplyForRequest(String requestId) {
-        List<ClientReply> replies = repliesByRequest.get(requestId);
-        if (replies == null || replies.isEmpty()) {
-            return null;
-        }
-
-        for (ClientReply reply : replies) {
-            if (reply.isExecuted() && "RETURN".equals(reply.getOpcode()) && reply.getReturnData() != null) {
-                return reply;
-            }
-        }
-
-        for (ClientReply reply : replies) {
-            if (reply.isExecuted() && "RETURN".equals(reply.getOpcode())) {
-                return reply;
-            }
-        }
-
-        return replies.get(0);
-    }
-
+    // Retrieves the current nonce for a given address by sending a special command to the replicas and waiting for f + 1 replies.
     public long getNonce(String address) throws Exception {
         String requestId = append(NONCE_QUERY_PREFIX + address, 15_000);
 

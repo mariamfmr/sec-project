@@ -15,6 +15,7 @@ public class ClientCommand implements Serializable {
 
     private static final String CLIENT_PREFIX = "CLIENTREQ::";
 
+    // Constructs a new ClientCommand with the given client ID, request ID, and command string.
     public ClientCommand(String clientId, String requestId, String command) {
         this.clientId = clientId;
         this.requestId = requestId;

@@ -9,6 +9,9 @@ import pt.tecnico.depchain.evm.ContractTransaction;
 import pt.tecnico.depchain.evm.ExternalTransaction;
 import pt.tecnico.depchain.evm.Transaction;
 
+/**
+ * BlockchainClient is the main client class that allows users to send commands to the blockchain and receive replies.
+*/
 public class BlockchainClient implements Closeable {
 
     private final String selfAddress;
@@ -67,6 +70,8 @@ public class BlockchainClient implements Closeable {
     }
 
     // ------------------------------- EXTERNAL TRANSACTIONS -------------------------------
+
+    // Executes a transfer of DepCoin from the client's address to a receiver address with the specified amount.
     public void executeExternal(String receiver, long amount) {
         try {
             // Get the next nonce for the sender's address
