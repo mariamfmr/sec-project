@@ -21,14 +21,6 @@ public class Transaction implements Serializable {
     public static String RETURN = "RETURN";
     public static String REVERT = "REVERT"; 
 
-    public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce) {
-        this(from, to, value, gasLimit, gasPrice, nonce, "", false);
-    }
-
-    public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce, String input) {
-        this(from, to, value, gasLimit, gasPrice, nonce, input, false);
-    }
-
     protected Transaction(String from,
                           String to,
                           long value,

@@ -50,9 +50,14 @@ public class HotStuffImpl {
     private static final String ANSI_BLUE = "\u001B[34m";
     private static final String ANSI_GREEN = "\u001B[32m";
     private static final String ANSI_RED = "\u001B[31m";
+    private static final String ANSI_ORANGE = "\u001B[38;5;208m";
 
     private void hsInfo(String scope, String msg) {
         System.out.println(ANSI_BLUE + "[HOTSTUFF " + id + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void hsWarn(String scope, String msg) {
+        System.out.println(ANSI_ORANGE + "[HOTSTUFF " + id + "][" + scope + "] " + msg + ANSI_RESET);
     }
 
     private void hsSuccess(String scope, String msg) {
@@ -957,7 +962,7 @@ public class HotStuffImpl {
         }
 
         // Returns collected messages even if quorum not reached in timeout case
-        hsError("TIMEOUT", "[TIMEOUT" + id + "] Timeout while waiting for " + type + " quorum for view " + viewNumber +
+        hsWarn("TIMEOUT", "[TIMEOUT" + id + "] Timeout while waiting for " + type + " quorum for view " + viewNumber +
                            " (collected " + quorumMessages.size() + "/" + (n - f) + ")");
         return quorumMessages;
     }
