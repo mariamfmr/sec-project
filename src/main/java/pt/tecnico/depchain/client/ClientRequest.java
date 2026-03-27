@@ -2,8 +2,6 @@ package pt.tecnico.depchain.client;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.evm.Transaction;
-import pt.tecnico.depchain.evm.ExternalTransaction;
-import pt.tecnico.depchain.evm.ContractTransaction;
 
 
 import java.io.Serializable;
@@ -63,10 +61,9 @@ public class ClientRequest implements Serializable {
     }
 
     public static String encodeTransaction(Transaction transaction) throws Exception {
-        String type = transaction instanceof ExternalTransaction ? "EXTERNAL" : "CONTRACT";
         byte[] serialized = CryptoUtils.serializeObject(transaction);
         String base64 = Base64.getEncoder().encodeToString(serialized);
-        return type + ":" + base64; 
+        return "TX:" + base64;
     }
 
     public static Transaction decodeTransaction(String command) throws Exception {
@@ -78,13 +75,15 @@ public class ClientRequest implements Serializable {
         String type = parts[0];
         byte[] serialized = Base64.getDecoder().decode(parts[1]);
 
-        if ("EXTERNAL".equals(type)) {
-            return (ExternalTransaction) CryptoUtils.deserialize(serialized, serialized.length);
-        } else if ("CONTRACT".equals(type)) {
-            return (ContractTransaction) CryptoUtils.deserialize(serialized, serialized.length);
-        } else {
+        if (!"TX".equals(type) && !"EXTERNAL".equals(type) && !"CONTRACT".equals(type)) {
             throw new IllegalArgumentException("Unknown transaction type: " + type);
         }
+
+        Object decoded = CryptoUtils.deserialize(serialized, serialized.length);
+        if (!(decoded instanceof Transaction transaction)) {
+            throw new IllegalArgumentException("Decoded payload is not a Transaction");
+        }
+        return transaction;
     }
 
     @Override

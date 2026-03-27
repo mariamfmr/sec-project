@@ -61,8 +61,8 @@ class BlockchainGenesisStateTest {
         assertNotNull(genesis);
         assertEquals(1, genesis.getTransactions().size(), "Expected one genesis transaction");
         assertTrue(
-            genesis.getTransactions().get(0) instanceof ContractTransaction,
-            "Genesis deployment transaction should be parsed as ContractTransaction"
+            genesis.getTransactions().get(0).getInput() != null && !genesis.getTransactions().get(0).getInput().isEmpty(),
+            "Genesis deployment transaction should carry contract bytecode in input"
         );
         assertTrue(genesis.getState().containsKey(client1Address));
         assertTrue(
@@ -101,8 +101,8 @@ class BlockchainGenesisStateTest {
         String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
         assertNotNull(contractAddress, "Contract address should be available for post-genesis call");
 
-        ContractTransaction callTx = ContractTransaction.fromGenesis(
-            client1Address, contractAddress, 0L, 21_000L, 1L, "06fdde03", 1L
+        Transaction callTx = Transaction.fromGenesis(
+            client1Address, contractAddress, 0L, 21_000L, 1L, 1L, "06fdde03"
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
@@ -118,8 +118,8 @@ class BlockchainGenesisStateTest {
     void unknownSenderNotInGenesis_isRejectedByStateValidation() {
         Blockchain blockchain = new Blockchain("replica1");
 
-        ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            "client1", Membership.getAddress("client2"), 1000L, 21_000L, 1L, 0L
+        Transaction tx = Transaction.fromGenesis(
+            "client1", Membership.getAddress("client2"), 1000L, 21_000L, 1L, 0L, ""
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false));
@@ -131,8 +131,8 @@ class BlockchainGenesisStateTest {
         String client1Address = Membership.getAddress("client1");
         String address2 = Membership.getAddress("replica2"); // replica 2 starts with 1000 balance on genesis
 
-        ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            address2, client1Address, 100L, 21_000L, 1L, 0L
+        Transaction tx = Transaction.fromGenesis(
+            address2, client1Address, 100L, 21_000L, 1L, 0L, ""
         );
 
         assertFalse(blockchain.isTransactionValidByState(tx, false),
@@ -151,8 +151,8 @@ class BlockchainGenesisStateTest {
 
         long gasLimit = 90_000L;
         long gasPrice = 1L;
-        ContractTransaction tx = ContractTransaction.fromGenesis(
-            client1Address, contractAddress, 0L, gasLimit, gasPrice, "06fdde03", 1L
+        Transaction tx = Transaction.fromGenesis(
+            client1Address, contractAddress, 0L, gasLimit, gasPrice, 1L, "06fdde03"
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
@@ -172,8 +172,8 @@ class BlockchainGenesisStateTest {
         Blockchain blockchain = new Blockchain("replica1");
         String client1Address = Membership.getAddress("client1");
 
-        ExternalTransaction tx = ExternalTransaction.fromGenesis(
-            client1Address, "0xNEW", 1000L, 21_000L, 1L, 1L
+        Transaction tx = Transaction.fromGenesis(
+            client1Address, "0xNEW", 1000L, 21_000L, 1L, 1L, ""
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);
@@ -395,14 +395,14 @@ class BlockchainGenesisStateTest {
         long gasLimit
     ) {
         long nonce = blockchain.getAccountNonce(sender);
-        ContractTransaction tx = ContractTransaction.fromGenesis(
+        Transaction tx = Transaction.fromGenesis(
             sender,
             contractAddress,
             0L,
             gasLimit,
             GAS_PRICE,
-            input,
-            nonce
+            nonce,
+            input
         );
 
         Block prev = blockchain.getChain().get(blockchain.getChain().size() - 1);

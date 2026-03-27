@@ -5,8 +5,6 @@ import java.math.BigInteger;
 import java.security.KeyPair;
 import java.util.List;
 import java.util.Scanner;
-import pt.tecnico.depchain.evm.ContractTransaction;
-import pt.tecnico.depchain.evm.ExternalTransaction;
 import pt.tecnico.depchain.evm.Transaction;
 
 /**
@@ -69,34 +67,46 @@ public class BlockchainClient implements Closeable {
         }
     }
 
-    // ------------------------------- EXTERNAL TRANSACTIONS -------------------------------
+    // ------------------------------- TRANSACTIONS -------------------------------
+
+    private String submitTransaction(String to, long value, String data, boolean waitReply) throws Exception {
+        long nonce = getNextNonce(selfAddress);
+        long gasLimit = getUserGasLimit();
+        long gasPrice = getUserGasPrice();
+
+        Transaction transaction = Transaction.create(
+            selfAddress,
+            to,
+            value,
+            gasLimit,
+            gasPrice,
+            nonce,
+            data,
+            keyPair
+        );
+
+        String encodedTransaction = ClientRequest.encodeTransaction(transaction);
+        String requestId = depChainClient.append(encodedTransaction, 15_000);
+
+        if (waitReply) {
+            ClientReply reply = depChainClient.awaitReply(requestId, 15_000);
+            if (!reply.isExecuted() || !Transaction.RETURN.equals(reply.getOpcode())) {
+                return null;
+            }
+            return reply.getReturnData();
+        }
+
+        return requestId;
+    }
 
     // Executes a transfer of DepCoin from the client's address to a receiver address with the specified amount.
     public void executeExternal(String receiver, long amount) {
         try {
-            // Get the next nonce for the sender's address
-            long nonce = getNextNonce(selfAddress);
-
-            // Get gas limit from user input
-            long gasLimit = getUserGasLimit();
-
-            // Get gas price from user input
-            long gasPrice = getUserGasPrice();
-
-            // Create the ExternalTransaction
-            ExternalTransaction transaction = ExternalTransaction.create(
-                selfAddress, receiver, amount, gasLimit, gasPrice, nonce, keyPair
-            );
-
-            // Serialize and send the transaction using DepChainClient
-            String encodedTransaction = ClientRequest.encodeTransaction(transaction);
-
-            // Append the transaction to the DepChainClient and wait for the request ID
-            String requestId = depChainClient.append(encodedTransaction, 15_000);
+            String requestId = submitTransaction(receiver, amount, "", false);
 
             System.out.println("[BlockchainClient] DepCoin transfer request sent. Request ID: " + requestId);
         } catch (Exception e) {
-            System.err.println("[BlockchainClient] Error creating ExternalTransaction: " + e.getMessage());
+            System.err.println("[BlockchainClient] Error creating transfer transaction: " + e.getMessage());
         }
     }
 
@@ -134,10 +144,6 @@ public class BlockchainClient implements Closeable {
         String paddedReceiver = padHexStringTo256Bit(receiver);
         String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
 
-        // Get gas limit and gas price from user input
-        long gasLimit = getUserGasLimit();
-        long gasPrice = getUserGasPrice();
-
         executeContractFunction(contractAddress, "a9059cbb", List.of(paddedReceiver, paddedAmount));
     }
 
@@ -169,26 +175,23 @@ public class BlockchainClient implements Closeable {
     // ------------------------------- CONTRACT FUNCTION HELPERS -------------------------------
     private String callContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
-            // Get the next nonce for the sender's address
             long nonce = getNextNonce(selfAddress);
-
-            // Get gas limit from user input
             long gasLimit = getUserGasLimit();
-
-            // Get gas price from user input
             long gasPrice = getUserGasPrice();
-
             String encodedArgs = encodeArguments(funcSelector, args);
 
-            // Create the ContractTransaction for the function call
-            ContractTransaction transaction = ContractTransaction.create(
-                selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair
+            Transaction transaction = Transaction.create(
+                selfAddress,
+                contractAddress,
+                0L,
+                gasLimit,
+                gasPrice,
+                nonce,
+                encodedArgs,
+                keyPair
             );
 
-            // Serialize and send the transaction using DepChainClient
             String encodedTransaction = ClientRequest.encodeTransaction(transaction);
-
-            // Append the transaction to the DepChainClient and wait for the request ID
             String requestId = depChainClient.append(encodedTransaction, 15_000);
 
             System.out.println("[BlockchainClient] Contract call request sent. Request ID: " + requestId);
@@ -199,28 +202,19 @@ public class BlockchainClient implements Closeable {
             return reply.getReturnData();
 
         } catch (Exception e) {
-            System.err.println("[BlockchainClient] Error creating ContractTransaction: " + e.getMessage());
+            System.err.println("[BlockchainClient] Error creating contract-call transaction: " + e.getMessage());
             return null;
         }
     }
 
     private void executeContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
-            long nonce = getNextNonce(selfAddress);
-            long gasLimit = getUserGasLimit();
-            long gasPrice = getUserGasPrice();
             String encodedArgs = encodeArguments(funcSelector, args);
-            ContractTransaction transaction = ContractTransaction.create(
-                selfAddress, contractAddress, 0L, gasLimit, gasPrice, encodedArgs, nonce, keyPair
-            );
-
-            // Serialize and send the transaction using DepChainClient
-            String encodedTransaction = ClientRequest.encodeTransaction(transaction);
-            String requestId = depChainClient.append(encodedTransaction, 15_000);
+            String requestId = submitTransaction(contractAddress, 0L, encodedArgs, false);
             System.out.println("[BlockchainClient] Contract execution request sent. Request ID: " + requestId);
 
         } catch (Exception e) {
-            System.err.println("[BlockchainClient] Error creating ContractTransaction: " + e.getMessage());
+            System.err.println("[BlockchainClient] Error creating contract transaction: " + e.getMessage());
         }
     }
 

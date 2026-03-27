@@ -83,14 +83,11 @@ public class GenesisBlock extends Block {
             long nonce = tx.has("nonce") ? tx.get("nonce").getAsLong() : 0L;
             String input = tx.has("input") && !tx.get("input").isJsonNull() ? tx.get("input").getAsString() : "";
 
+            transactions.add(Transaction.fromGenesis(from, to, value, gasLimit, gasPrice, nonce, input));
             if (input != null && !input.isEmpty()) {
-                transactions.add(ContractTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, input, nonce));
-                System.out.println("Loaded contract transaction from genesis: " + from + " -> " + to + " | value: " + value + " | input: " + input);
+                System.out.println("Loaded contract-style transaction from genesis: " + from + " -> " + to + " | value: " + value + " | input: " + input);
             } else {
-                transactions.add(
-                    ExternalTransaction.fromGenesis(from, to, value, gasLimit, gasPrice, nonce)
-                );
-                System.out.println("Loaded external transaction from genesis: " + from + " -> " + to + " | value: " + value);
+                System.out.println("Loaded transfer-style transaction from genesis: " + from + " -> " + to + " | value: " + value);
             }
         }
 

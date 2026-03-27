@@ -2,7 +2,6 @@ package pt.tecnico.depchain.hotstuff;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.typeadapters.RuntimeTypeAdapterFactory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.nio.charset.StandardCharsets;
@@ -25,8 +24,6 @@ import pt.tecnico.depchain.evm.Block;
 import pt.tecnico.depchain.evm.Blockchain;
 import pt.tecnico.depchain.evm.Transaction;
 import pt.tecnico.depchain.evm.TxResult;
-import pt.tecnico.depchain.evm.ContractTransaction;
-import pt.tecnico.depchain.evm.ExternalTransaction;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 import threshsig.SigShare;
@@ -46,13 +43,7 @@ public class HotStuffImpl {
     private final int n;
     private final int f;
     private final Blockchain blockchain;
-    private final Gson gson = new GsonBuilder()
-    .registerTypeAdapterFactory(
-        RuntimeTypeAdapterFactory.of(Transaction.class, "type") // Field to differentiate types
-            .registerSubtype(ExternalTransaction.class, "ExternalTransaction")
-            .registerSubtype(ContractTransaction.class, "ContractTransaction")
-    )
-    .create();
+    private final Gson gson = new GsonBuilder().create();
 
     // ANSI colors for log readability
     private static final String ANSI_RESET = "\u001B[0m";

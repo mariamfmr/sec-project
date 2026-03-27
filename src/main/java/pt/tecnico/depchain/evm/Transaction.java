@@ -2,14 +2,16 @@ package pt.tecnico.depchain.evm;
 
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 
-public abstract class Transaction implements Serializable {
+public class Transaction implements Serializable {
     private final String from;
     private final String to;
     private final long value;
+    private final String input;
     private long gasLimit;
     private long gasPrice;
     private final long nonce;    // prevent replay attacks
@@ -20,17 +22,52 @@ public abstract class Transaction implements Serializable {
     public static String REVERT = "REVERT"; 
 
     public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce) {
-        this(from, to, value, gasLimit, gasPrice, nonce, false);
+        this(from, to, value, gasLimit, gasPrice, nonce, "", false);
     }
 
-    protected Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce, boolean genesisTransaction) {
+    public Transaction(String from, String to, long value, long gasLimit, long gasPrice, long nonce, String input) {
+        this(from, to, value, gasLimit, gasPrice, nonce, input, false);
+    }
+
+    protected Transaction(String from,
+                          String to,
+                          long value,
+                          long gasLimit,
+                          long gasPrice,
+                          long nonce,
+                          String input,
+                          boolean genesisTransaction) {
         this.from = from;
         this.to = to;
         this.value = value;
+        this.input = input == null ? "" : input;
         this.gasLimit = gasLimit;
         this.gasPrice = gasPrice;
         this.nonce = nonce;
         this.genesisTransaction = genesisTransaction;
+    }
+
+    public static Transaction create(String from,
+                                     String to,
+                                     long value,
+                                     long gasLimit,
+                                     long gasPrice,
+                                     long nonce,
+                                     String input,
+                                     KeyPair keyPair) throws Exception {
+        Transaction transaction = new Transaction(from, to, value, gasLimit, gasPrice, nonce, input, false);
+        transaction.sign(keyPair.getPrivate());
+        return transaction;
+    }
+
+    public static Transaction fromGenesis(String from,
+                                          String to,
+                                          long value,
+                                          long gasLimit,
+                                          long gasPrice,
+                                          long nonce,
+                                          String input) {
+        return new Transaction(from, to, value, gasLimit, gasPrice, nonce, input, true);
     }
 
     public String getFrom() {
@@ -61,7 +98,9 @@ public abstract class Transaction implements Serializable {
         return genesisTransaction;
     }
 
-    public abstract String getInput();
+    public String getInput() {
+        return input;
+    }
 
     public long maxFee() {
         return gasPrice * gasLimit;

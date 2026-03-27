@@ -16,7 +16,6 @@ import pt.tecnico.depchain.membership.Membership;
 
 import pt.tecnico.depchain.evm.Block;
 import pt.tecnico.depchain.evm.Transaction;
-import pt.tecnico.depchain.evm.ExternalTransaction;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class HotStuffIntegrationTest { 
@@ -392,8 +391,8 @@ class HotStuffIntegrationTest {
         List<HotStuffImpl> replicas = List.of(r1, r2, r3, r4);
 
         // Create two transactions with the same sender but out of order
-        Transaction tx1 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L); // Nonce = 0
-        Transaction tx2 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 2000L, 21_000L, 1L, 1L); // Nonce = 1
+        Transaction tx1 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L, ""); // Nonce = 0
+        Transaction tx2 = Transaction.fromGenesis("0xA1", "0xB1", 2000L, 21_000L, 1L, 1L, ""); // Nonce = 1
 
         // Byzantine leader (replica1) creates a block with transactions in the wrong order (tx2 before tx1)
         List<Transaction> badlyOrderedTxs = List.of(tx2, tx1);
@@ -433,8 +432,8 @@ class HotStuffIntegrationTest {
         List<HotStuffImpl> replicas = List.of(r1, r2, r3, r4);
 
         // Create two transactions with the same sender and nonce but different gas limits
-        Transaction tx1 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L); // Gas limit = 21,000
-        Transaction tx2 = ExternalTransaction.fromGenesis("0xA1", "0xB1", 1000L, 30_000L, 1L, 0L); // Gas limit = 30,000
+        Transaction tx1 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L, ""); // Gas limit = 21,000
+        Transaction tx2 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 30_000L, 1L, 0L, ""); // Gas limit = 30,000
 
         // Byzantine leader (replica1) creates a block with transactions in the wrong order (tx1 before tx2)
         List<Transaction> badlyOrderedTxs = List.of(tx1, tx2);
