@@ -60,6 +60,14 @@ public class Blockchain {
         return id;
     }
 
+    public long getBlockNumber() {
+        return blockNumber;
+    }
+
+    public String getPreviousHash() {
+        return previousHash;
+    }
+
     // Get the current blockchain chain
     public List<Block> getChain() {
         return chain;
@@ -597,8 +605,28 @@ public class Blockchain {
             boolean hasUninitializedIstCoinSnapshot = false;
 
             if (root != null) {
+                if (root.has("blockNumber")) {
+                    blockNumber = root.get("blockNumber").getAsLong();
+                    System.out.println("[Blockchain] Loaded block number: " + blockNumber);
+                } else {
+                    System.err.println("[Blockchain] Block number not found in state file. Defaulting to 0.");
+                    blockNumber = 0;
+                }
+
+                if (root.has("previousHash")) {
+                    previousHash = root.get("previousHash").getAsString();
+                    System.out.println("[Blockchain] Loaded previous hash: " + previousHash);
+                } else {
+                    System.err.println("[Blockchain] Previous hash not found in state file. Defaulting to 0.");
+                    previousHash = "0";
+                }
+
                 for (Map.Entry<String, com.google.gson.JsonElement> entry : root.entrySet()) {
                     String address = entry.getKey();
+                    if (address.equals("blockNumber") || address.equals("previousHash")) {
+                        continue; 
+                    }
+
                     JsonObject accountJson = entry.getValue().getAsJsonObject();
                     BigInteger balance = new BigInteger(accountJson.get("balance").getAsString());
                     long nonce = accountJson.has("nonce") ? accountJson.get("nonce").getAsLong() : 0L;
@@ -614,6 +642,10 @@ public class Blockchain {
                                 ? accountJson.get("code").getAsString()
                                 : null;
                         state.put(address, new ContractAccount(address, balance, nonce, code, storage));
+
+                        if (code != null && !code.isEmpty()) {
+                            deployedContracts.putIfAbsent("ISTCoin", address);
+                        }
 
                         if (address.equalsIgnoreCase(Config.getContractAddress()) && storage.isEmpty()) {
                             hasUninitializedIstCoinSnapshot = true;
@@ -656,6 +688,14 @@ public class Blockchain {
                 }
                 knownAddresses.add(address);
             }
+
+            // Ensure the ISTCoin contract is deployed
+            if (!deployedContracts.containsKey("ISTCoin")) {
+                String istCoinAddress = Config.getContractAddress();
+                deployedContracts.put("ISTCoin", istCoinAddress);
+                System.out.println("[Blockchain] ISTCoin contract reloaded at address: " + istCoinAddress);
+            }
+
             System.out.println("[Blockchain] State loaded from file.");
             return true;
         } catch (IOException e) {
@@ -670,12 +710,23 @@ public class Blockchain {
                 System.err.println("Genesis file not found at " + Config.getGenesisPath().toAbsolutePath());
                 return;
             }
+            
+            if (stateLoaded) {
+                if (chain.isEmpty()) {
+                    long headNumber = Math.max(0L, blockNumber - 1L);
+                    String headHash = (previousHash == null || previousHash.isEmpty()) ? "0" : previousHash;
+                    String headPrevHash = "0";
+                    chain.add(new Block(headNumber, headHash, headPrevHash, List.of(), Membership.getAddress(id)));
+                }
+                System.out.println("[Blockchain] State already loaded. Skipping genesis initialization.");
+                return;
+            }
 
             GenesisBlock genesis = GenesisBlock.loadFromJson(Config.getGenesisPath());
             for (Map.Entry<String, Account> entry : genesis.getState().entrySet()) {
                 String logicalAddress = entry.getKey();
 
-                if (stateLoaded && hasAccount(logicalAddress)) {
+                if (hasAccount(logicalAddress)) {
                     knownAddresses.add(logicalAddress);
                     continue;
                 }
@@ -753,16 +804,17 @@ public class Blockchain {
                 accountState.nonce = account.getNonce();
                 persisted.state.put(address, accountState);
             }
-
             Path filePath = Config.getBlockchainPath().resolve("block-" + block.getNumber() + ".json");
             Files.writeString(filePath, gson.toJson(persisted));
         } catch (IOException e) {
-            System.err.println("Failed to persist block " + block.getNumber() + ": " + e.getMessage());
+            System.err.println("Failed to persist block: " + e.getMessage());
         }
     }
 
     private void persistState() {
-        Map<String, Account> state = new HashMap<>();
+        Map<String, Object> state = new HashMap<>();
+        state.put("blockNumber", blockNumber); 
+        state.put("previousHash", previousHash);
         for (String address : knownAddresses) {
             MutableAccount account = evmWorld.getAccount(toEvmAddress(address));
             if (account != null) {

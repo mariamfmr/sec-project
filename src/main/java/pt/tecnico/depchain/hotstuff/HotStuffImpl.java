@@ -1277,10 +1277,11 @@ public class HotStuffImpl {
 
         // Get block number and hash from blockchain state
         List<Block> chain = blockchain.getChain();
-        long blockNumber = chain.size();
-        Block lastBlock = chain.isEmpty() ? null : chain.get(chain.size() - 1);
-        String previousHash = lastBlock != null ? lastBlock.getHash() : "0";
-
+        long blockNumber = blockchain.getBlockNumber(); // TODO , used to be long blockNumber = chain.size();
+        String previousHash = blockchain.getPreviousHash();
+        System.out.println("[buildBlockFromMempool] Current chain tip: blockNumber=" + blockNumber + ", previousHash=" +
+                           previousHash);
+        
         // Get pending transactions
         List<Transaction> candidates = mempool.getPending();
 

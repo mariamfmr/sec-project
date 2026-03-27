@@ -161,7 +161,6 @@ public final class Membership {
         for (int i = hash.length - 20; i < hash.length; i++) {
             address.append(String.format("%02x", hash[i]));
         }
-        System.out.println("Derived address " + address + " from public key for id " + getIdFromPublicKey(publicKey));
         return address.toString();
     }
 

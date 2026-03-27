@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.hyperledger.besu.datatypes.Address;
 import org.junit.jupiter.api.BeforeAll;
@@ -37,6 +38,19 @@ class BlockchainGenesisStateTest {
     @BeforeEach
     void resetPersistedState() throws IOException {
         Files.deleteIfExists(Config.getStatePath());
+        Path blockchainPath = Config.getBlockchainPath();
+        if (Files.exists(blockchainPath)) {
+            try (var files = Files.walk(blockchainPath)) {
+                files.sorted((a, b) -> b.compareTo(a)) // Reverse order to delete files before directories
+                    .forEach(path -> {
+                        try {
+                            Files.delete(path);
+                        } catch (IOException e) {
+                            throw new RuntimeException("Failed to delete file: " + path, e);
+                        }
+                    });
+            }
+        }
     }
 
     @Test
