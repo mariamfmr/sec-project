@@ -344,6 +344,62 @@ class BlockchainGenesisStateTest {
     }
 
     @Test
+    void istCoin_transfer_withValue_executesAndAcceptsDepCoin() {
+        Blockchain blockchain = new Blockchain("replica1");
+        String owner = Membership.getAddress("client1");
+        String recipient = Membership.getAddress("client2");
+        String contractAddress = blockchain.getDeployedContractAddress("ISTCoin");
+
+        assertNotNull(owner, "Owner address should resolve from membership");
+        assertNotNull(recipient, "Recipient address should resolve from membership");
+        assertNotNull(contractAddress, "Contract should be deployed during genesis");
+
+        BigInteger tokenAmount = BigInteger.valueOf(321L);
+        BigInteger depcoinValue = BigInteger.valueOf(777L);
+        String transferInput = "a9059cbb" + padAddress(recipient) + padUint256(tokenAmount);
+
+        BigInteger recipientTokenBefore = callUint256(
+            blockchain,
+            owner,
+            contractAddress,
+            "70a08231" + padAddress(recipient)
+        );
+        BigInteger contractDepCoinBefore = blockchain.getDepCoinBalance(contractAddress);
+
+        TxResult transferWithValue = executeTransaction(
+            blockchain,
+            owner,
+            contractAddress,
+            depcoinValue.longValueExact(),
+            CONTRACT_WRITE_GAS_LIMIT,
+            transferInput
+        );
+
+        assertTrue(transferWithValue.getExecuted(), "ISTCoin transfer with value should execute");
+        assertEquals(Transaction.RETURN, transferWithValue.getOpcode(), "ISTCoin transfer with value should return");
+        assertTrue(decodeAbiBool(transferWithValue.getReturnData()), "ISTCoin transfer should return true");
+
+        BigInteger recipientTokenAfter = callUint256(
+            blockchain,
+            owner,
+            contractAddress,
+            "70a08231" + padAddress(recipient)
+        );
+        assertEquals(
+            recipientTokenBefore.add(tokenAmount),
+            recipientTokenAfter,
+            "Token transfer logic should execute in the same tx"
+        );
+
+        BigInteger contractDepCoinAfter = blockchain.getDepCoinBalance(contractAddress);
+        assertEquals(
+            contractDepCoinBefore.add(depcoinValue),
+            contractDepCoinAfter,
+            "Contract should receive DepCoin value in the same tx"
+        );
+    }
+
+    @Test
     void loadState_persistsContractStorageAcrossRestart() {
         Blockchain blockchain = new Blockchain("replica1");
         String owner = Membership.getAddress("client1");
@@ -394,11 +450,22 @@ class BlockchainGenesisStateTest {
         String input,
         long gasLimit
     ) {
+        return executeTransaction(blockchain, sender, contractAddress, 0L, gasLimit, input);
+    }
+
+    private TxResult executeTransaction(
+        Blockchain blockchain,
+        String sender,
+        String to,
+        long value,
+        long gasLimit,
+        String input
+    ) {
         long nonce = blockchain.getAccountNonce(sender);
         Transaction tx = Transaction.fromGenesis(
             sender,
-            contractAddress,
-            0L,
+            to,
+            value,
             gasLimit,
             GAS_PRICE,
             nonce,

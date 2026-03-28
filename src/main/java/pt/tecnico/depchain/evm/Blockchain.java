@@ -264,8 +264,6 @@ public class Blockchain {
                 MutableAccount recipientAccount = requireAccount(tx.getTo());
                 senderAccount.decrementBalance(Wei.of(BigInteger.valueOf(tx.getValue())));
                 recipientAccount.incrementBalance(Wei.of(BigInteger.valueOf(tx.getValue())));
-            } else {
-                senderAccount.decrementBalance(Wei.of(BigInteger.valueOf(tx.getValue())));
             }
 
             knownAddresses.add(tx.getFrom());
