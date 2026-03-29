@@ -1,6 +1,5 @@
 package pt.tecnico.depchain.client;
 
-import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -191,12 +190,112 @@ public class ClientMain {
                 String spend = scanner.nextLine().trim();
                 System.out.println("[Client] Allowance: " + blockchainClient.allowance(Config.getContractAddress(), ownerAddress, spend));
                 break;
+            case 10:
+                handleISTCoinMixedTx(blockchainClient, scanner);
+                break;
             case 0:
                 System.out.println("[Client] Returning to main menu...");
                 break;
             default:
                 System.out.println("[Client] Invalid option! Try again.");
         }
+    }
+
+    private static void handleISTCoinMixedTx(BlockchainClient blockchainClient, Scanner scanner) {
+        System.out.print("Contract address (leave empty for default ISTCoin): ");
+        String contractAddressInput = scanner.nextLine().trim();
+        String contractAddress = contractAddressInput.isEmpty() ? Config.getContractAddress() : contractAddressInput;
+
+        System.out.print("DepCoin value to send with contract call: ");
+        long depCoinValue = Long.parseLong(scanner.nextLine().trim());
+
+        printISTCoinMixedFunctionMenu();
+        System.out.print("$ Select a function: ");
+        int mixedOption = Integer.parseInt(scanner.nextLine().trim());
+
+        switch (mixedOption) {
+            case 1:
+                System.out.println("[Client] name: " + blockchainClient.nameWithDepCoin(contractAddress, depCoinValue));
+                break;
+            case 2:
+                System.out.println("[Client] symbol: " + blockchainClient.symbolWithDepCoin(contractAddress, depCoinValue));
+                break;
+            case 3:
+                System.out.println("[Client] decimals: " + blockchainClient.decimalsWithDepCoin(contractAddress, depCoinValue));
+                break;
+            case 4:
+                System.out.println("[Client] totalSupply: " + blockchainClient.totalSupplyWithDepCoin(contractAddress, depCoinValue));
+                break;
+            case 5:
+                System.out.print("Insert owner address: ");
+                String mixedOwner = scanner.nextLine().trim();
+                System.out.println(
+                    "[Client] balanceOf(" + mixedOwner + "): "
+                        + blockchainClient.balanceOfWithDepCoin(contractAddress, mixedOwner, depCoinValue)
+                );
+                break;
+            case 6:
+                System.out.print("Insert receiver address: ");
+                String transferReceiver = scanner.nextLine().trim();
+                System.out.print("Insert token amount to transfer: ");
+                long transferAmount = Long.parseLong(scanner.nextLine().trim());
+                blockchainClient.transferWithDepCoin(contractAddress, transferReceiver, transferAmount, depCoinValue);
+                System.out.println("[Client] Mixed transfer request sent.");
+                break;
+            case 7:
+                System.out.print("Insert owner address: ");
+                String from = scanner.nextLine().trim();
+                System.out.print("Insert receiver address: ");
+                String to = scanner.nextLine().trim();
+                System.out.print("Insert token amount to transfer: ");
+                long transferFromAmount = Long.parseLong(scanner.nextLine().trim());
+                blockchainClient.transferFromWithDepCoin(contractAddress, from, to, transferFromAmount, depCoinValue);
+                System.out.println("[Client] Mixed transferFrom request sent.");
+                break;
+            case 8:
+                System.out.print("Insert spender address: ");
+                String spender = scanner.nextLine().trim();
+                System.out.print("Insert token amount: ");
+                long approveAmount = Long.parseLong(scanner.nextLine().trim());
+                blockchainClient.approveWithDepCoin(contractAddress, spender, approveAmount, depCoinValue);
+                System.out.println("[Client] Mixed approve request sent.");
+                break;
+            case 9:
+                System.out.print("Insert owner address: ");
+                String allowanceOwner = scanner.nextLine().trim();
+                System.out.print("Insert spender address: ");
+                String allowanceSpender = scanner.nextLine().trim();
+                System.out.println(
+                    "[Client] allowance: "
+                        + blockchainClient.allowanceWithDepCoin(
+                            contractAddress,
+                            allowanceOwner,
+                            allowanceSpender,
+                            depCoinValue
+                        )
+                );
+                break;
+            case 0:
+                System.out.println("[Client] Returning to ISTCoin menu...");
+                break;
+            default:
+                System.out.println("[Client] Invalid function option! Try again.");
+        }
+    }
+
+    private static void printISTCoinMixedFunctionMenu() {
+        System.out.println("> -------------------- Mixed Tx (Function + DepCoin Value) -------------------- <");
+        System.out.println("    1 - name()");
+        System.out.println("    2 - symbol()");
+        System.out.println("    3 - decimals()");
+        System.out.println("    4 - totalSupply()");
+        System.out.println("    5 - balanceOf(owner)");
+        System.out.println("    6 - transfer(receiver, amount)");
+        System.out.println("    7 - transferFrom(owner, receiver, amount)");
+        System.out.println("    8 - approve(spender, amount)");
+        System.out.println("    9 - allowance(owner, spender)");
+        System.out.println("    0 - Return");
+        System.out.println("> ---------------------------------------------------------------------------- <");
     }
     
     // Prints the menu options related to ISTCoin operations for the user to select from.
@@ -212,6 +311,7 @@ public class ClientMain {
         System.out.println("    7 - Transfer from <owner> <receiver> <amount>");
         System.out.println("    8 - Approve <spender> <amount>");
         System.out.println("    9 - Allowance <owner> <spender>");
+        System.out.println("    10 - Mixed Tx (choose function + send DepCoin value)");
         System.out.println("> Quit:");
         System.out.println("    0 - Return to main menu");
         System.out.println("> ---------------------------------------------------------------------------- <");

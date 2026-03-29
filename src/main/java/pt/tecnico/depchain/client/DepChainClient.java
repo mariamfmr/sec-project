@@ -35,25 +35,22 @@ public class DepChainClient implements Closeable {
     private final Map<String, List<ClientReply>> repliesByRequest = new HashMap<>();
 
     private static final class ReplyFingerprint {
-        private final long view;
         private final boolean executed;
         private final String opcode;
         private final String returnData;
 
-        private ReplyFingerprint(long view, boolean executed, String opcode, String returnData) {
-            this.view = view;
+        private ReplyFingerprint(boolean executed, String opcode, String returnData) {
             this.executed = executed;
             this.opcode = opcode;
             this.returnData = returnData;
         }
 
         static ReplyFingerprint from(ClientReply reply) {
-            return new ReplyFingerprint(reply.getView(), reply.isExecuted(), reply.getOpcode(), reply.getReturnData());
+            return new ReplyFingerprint(reply.isExecuted(), reply.getOpcode(), reply.getReturnData());
         }
 
         boolean matches(ClientReply reply) {
-            return this.view == reply.getView()
-                && this.executed == reply.isExecuted()
+            return this.executed == reply.isExecuted()
                 && Objects.equals(this.opcode, reply.getOpcode())
                 && Objects.equals(this.returnData, reply.getReturnData());
         }
@@ -62,15 +59,14 @@ public class DepChainClient implements Closeable {
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof ReplyFingerprint that)) return false;
-            return view == that.view
-                && executed == that.executed
+            return executed == that.executed
                 && Objects.equals(opcode, that.opcode)
                 && Objects.equals(returnData, that.returnData);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(view, executed, opcode, returnData);
+            return Objects.hash(executed, opcode, returnData);
         }
     }
 
@@ -176,7 +172,7 @@ public class DepChainClient implements Closeable {
         }
 
         // Wait for f + 1 matching replies using awaitReply
-        ClientReply reply = awaitReply(req.getRequestId(), timeoutMs);
+        awaitReply(req.getRequestId(), timeoutMs);
 
         // Return the request ID if the request is committed
         cSuccess("REQUEST", "Received f + 1 matching replies. Request committed.");

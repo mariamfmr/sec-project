@@ -16,7 +16,7 @@ import java.net.InetAddress;
  *  - No creation: no message is delivered that was never sent.
  */
 public final class FairLossLink {
-    static final int BYTE_SIZE = 8192;
+    static final int BYTE_SIZE = 65507;
 
     FairLossLink() {}
 

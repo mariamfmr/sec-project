@@ -172,6 +172,62 @@ public class BlockchainClient implements Closeable {
         return decodeAbiUint256(callContractFunction(contractAddress, "dd62ed3e", List.of(paddedOwner, paddedSpender)));
     }
 
+    // Executes an ISTCoin transfer while sending native DepCoin value to the contract.
+    public void transferWithDepCoin(String contractAddress, String receiver, long amount, long depCoinValue) {
+        String paddedReceiver = padHexStringTo256Bit(receiver);
+        String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
+        executeContractFunctionWithValue(contractAddress, "a9059cbb", List.of(paddedReceiver, paddedAmount), depCoinValue);
+    }
+
+    // Executes an ISTCoin transferFrom while sending native DepCoin value to the contract.
+    public void transferFromWithDepCoin(String contractAddress, String sender, String receiver, long amount, long depCoinValue) {
+        String paddedSender = padHexStringTo256Bit(sender);
+        String paddedReceiver = padHexStringTo256Bit(receiver);
+        String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
+        executeContractFunctionWithValue(
+            contractAddress,
+            "23b872dd",
+            List.of(paddedSender, paddedReceiver, paddedAmount),
+            depCoinValue
+        );
+    }
+
+    // Executes an ISTCoin approve while sending native DepCoin value to the contract.
+    public void approveWithDepCoin(String contractAddress, String spender, long amount, long depCoinValue) {
+        String paddedSpender = padHexStringTo256Bit(spender);
+        String paddedAmount = padHexStringTo256Bit(Long.toHexString(amount));
+        executeContractFunctionWithValue(contractAddress, "095ea7b3", List.of(paddedSpender, paddedAmount), depCoinValue);
+    }
+
+    public String nameWithDepCoin(String contractAddress, long depCoinValue) {
+        return decodeAbiString(callContractFunctionWithValue(contractAddress, "06fdde03", List.of(), depCoinValue));
+    }
+
+    public String symbolWithDepCoin(String contractAddress, long depCoinValue) {
+        return decodeAbiString(callContractFunctionWithValue(contractAddress, "95d89b41", List.of(), depCoinValue));
+    }
+
+    public BigInteger decimalsWithDepCoin(String contractAddress, long depCoinValue) {
+        return decodeAbiUint256(callContractFunctionWithValue(contractAddress, "313ce567", List.of(), depCoinValue));
+    }
+
+    public BigInteger totalSupplyWithDepCoin(String contractAddress, long depCoinValue) {
+        return decodeAbiUint256(callContractFunctionWithValue(contractAddress, "18160ddd", List.of(), depCoinValue));
+    }
+
+    public BigInteger balanceOfWithDepCoin(String contractAddress, String owner, long depCoinValue) {
+        String paddedOwner = padHexStringTo256Bit(owner);
+        return decodeAbiUint256(callContractFunctionWithValue(contractAddress, "70a08231", List.of(paddedOwner), depCoinValue));
+    }
+
+    public BigInteger allowanceWithDepCoin(String contractAddress, String owner, String spender, long depCoinValue) {
+        String paddedOwner = padHexStringTo256Bit(owner);
+        String paddedSpender = padHexStringTo256Bit(spender);
+        return decodeAbiUint256(
+            callContractFunctionWithValue(contractAddress, "dd62ed3e", List.of(paddedOwner, paddedSpender), depCoinValue)
+        );
+    }
+
     // ------------------------------- CONTRACT FUNCTION HELPERS -------------------------------
     private String callContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
@@ -207,6 +263,48 @@ public class BlockchainClient implements Closeable {
         }
     }
 
+    private String callContractFunctionWithValue(
+        String contractAddress,
+        String funcSelector,
+        List<String> args,
+        long depCoinValue
+    ) {
+        try {
+            if (depCoinValue < 0) {
+                throw new IllegalArgumentException("DepCoin value cannot be negative");
+            }
+            long nonce = getNextNonce(selfAddress);
+            long gasLimit = getUserGasLimit();
+            long gasPrice = getUserGasPrice();
+            String encodedArgs = encodeArguments(funcSelector, args);
+
+            Transaction transaction = Transaction.create(
+                selfAddress,
+                contractAddress,
+                depCoinValue,
+                gasLimit,
+                gasPrice,
+                nonce,
+                encodedArgs,
+                keyPair
+            );
+
+            String encodedTransaction = ClientRequest.encodeTransaction(transaction);
+            String requestId = depChainClient.append(encodedTransaction, 15_000);
+
+            System.out.println("[BlockchainClient] Mixed contract call request sent. Request ID: " + requestId);
+            ClientReply reply = depChainClient.awaitReply(requestId, 15_000);
+            if (!reply.isExecuted() || !Transaction.RETURN.equals(reply.getOpcode())) {
+                return null;
+            }
+            return reply.getReturnData();
+
+        } catch (Exception e) {
+            System.err.println("[BlockchainClient] Error creating mixed contract-call transaction: " + e.getMessage());
+            return null;
+        }
+    }
+
     private void executeContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
             String encodedArgs = encodeArguments(funcSelector, args);
@@ -215,6 +313,31 @@ public class BlockchainClient implements Closeable {
 
         } catch (Exception e) {
             System.err.println("[BlockchainClient] Error creating contract transaction: " + e.getMessage());
+        }
+    }
+
+    private void executeContractFunctionWithValue(
+        String contractAddress,
+        String funcSelector,
+        List<String> args,
+        long depCoinValue
+    ) {
+        try {
+            if (depCoinValue < 0) {
+                throw new IllegalArgumentException("DepCoin value cannot be negative");
+            }
+            String encodedArgs = encodeArguments(funcSelector, args);
+            String requestId = submitTransaction(contractAddress, depCoinValue, encodedArgs, false);
+            System.out.println(
+                "[BlockchainClient] Mixed contract transaction sent. Request ID: "
+                    + requestId
+                    + " (value="
+                    + depCoinValue
+                    + ")"
+            );
+
+        } catch (Exception e) {
+            System.err.println("[BlockchainClient] Error creating mixed contract transaction: " + e.getMessage());
         }
     }
 
