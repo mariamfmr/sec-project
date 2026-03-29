@@ -1,4 +1,4 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.blockchain;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -727,28 +727,28 @@ public class Blockchain {
         try {
             Files.createDirectories(Config.getBlockchainPath());
 
-            PersistedBlock persisted = new PersistedBlock();
-            persisted.block_hash = block.getHash();
-            persisted.previous_block_hash = block.getPreviousHash();
-            persisted.transactions = block.getTransactions().stream().map(PersistedTransaction::from)
-                    .collect(Collectors.toList());
-            persisted.state = new HashMap<>();
+            // Serialize the block directly using Gson
+            Map<String, Object> blockData = new HashMap<>();
+            blockData.put("block_hash", block.getHash());
+            blockData.put("previous_block_hash", block.getPreviousHash());
+            blockData.put("transactions", block.getTransactions());
 
-            Set<String> addressesToPersist = new HashSet<>(knownAddresses);
-            addressesToPersist.addAll(deployedContracts.values());
-
-            for (String address : addressesToPersist) {
+            // Serialize account states
+            Map<String, Object> stateData = new HashMap<>();
+            for (String address : knownAddresses) {
                 MutableAccount account = evmWorld.getAccount(toEvmAddress(address));
-                if (account == null) {
-                    continue;
+                if (account != null) {
+                    Map<String, Object> accountState = new HashMap<>();
+                    accountState.put("balance", account.getBalance().toString());
+                    accountState.put("nonce", account.getNonce());
+                    stateData.put(address, accountState);
                 }
-                PersistedAccountState accountState = new PersistedAccountState();
-                accountState.balance = account.getBalance().toString();
-                accountState.nonce = account.getNonce();
-                persisted.state.put(address, accountState);
             }
+            blockData.put("state", stateData);
+
+            // Write the block data to a file
             Path filePath = Config.getBlockchainPath().resolve("block-" + block.getNumber() + ".json");
-            Files.writeString(filePath, gson.toJson(persisted));
+            Files.writeString(filePath, gson.toJson(blockData));
         } catch (IOException e) {
             System.err.println("Failed to persist block: " + e.getMessage());
         }
@@ -785,42 +785,5 @@ public class Blockchain {
         } catch (IOException e) {
             System.err.println("Failed to persist state: " + e.getMessage());
         }
-    }
-
-    @SuppressWarnings("unused")
-    private static class PersistedBlock {
-        String block_hash;
-        String previous_block_hash;
-        List<PersistedTransaction> transactions;
-        Map<String, PersistedAccountState> state;
-    }
-
-    @SuppressWarnings("unused")
-    private static class PersistedTransaction {
-        String from;
-        String to;
-        long value;
-        long gas_limit;
-        long gas_price;
-        long nonce;
-        String input;
-
-        static PersistedTransaction from(Transaction tx) {
-            PersistedTransaction persisted = new PersistedTransaction();
-            persisted.from = tx.getFrom();
-            persisted.to = tx.getTo();
-            persisted.value = tx.getValue();
-            persisted.gas_limit = tx.getGasLimit();
-            persisted.gas_price = tx.getGasPrice();
-            persisted.nonce = tx.getNonce();
-            persisted.input = tx.getInput();
-            return persisted;
-        }
-    }
-
-    @SuppressWarnings("unused")
-    private static class PersistedAccountState {
-        String balance;
-        long nonce;
     }
 }

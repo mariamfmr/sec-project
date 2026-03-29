@@ -1,4 +1,4 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.blockchain;
 
 import static org.junit.jupiter.api.Assertions.*;
 

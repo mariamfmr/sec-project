@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import pt.tecnico.depchain.crypto.CryptoUtils;
-import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.blockchain.Transaction;
 import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 

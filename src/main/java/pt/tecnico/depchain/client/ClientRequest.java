@@ -1,7 +1,7 @@
 package pt.tecnico.depchain.client;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
-import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.blockchain.Transaction;
 
 
 import java.io.Serializable;

@@ -14,8 +14,8 @@ import org.junit.jupiter.api.*;
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
-import pt.tecnico.depchain.evm.Block;
-import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.blockchain.Block;
+import pt.tecnico.depchain.blockchain.Transaction;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class HotStuffIntegrationTest { 

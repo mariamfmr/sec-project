@@ -1,6 +1,6 @@
 package pt.tecnico.depchain.client;
 
-import pt.tecnico.depchain.evm.TxResult;
+import pt.tecnico.depchain.blockchain.TxResult;
 
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;

@@ -1,4 +1,4 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.blockchain;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;

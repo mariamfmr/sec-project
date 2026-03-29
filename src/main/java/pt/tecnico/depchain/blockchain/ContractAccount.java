@@ -1,4 +1,4 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.blockchain;
 
 import java.math.BigInteger;
 import java.util.Map;

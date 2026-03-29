@@ -5,7 +5,7 @@ import java.math.BigInteger;
 import java.security.KeyPair;
 import java.util.List;
 import java.util.Scanner;
-import pt.tecnico.depchain.evm.Transaction;
+import pt.tecnico.depchain.blockchain.Transaction;
 
 /**
  * BlockchainClient is the main client class that allows users to send commands to the blockchain and receive replies.

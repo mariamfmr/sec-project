@@ -1,10 +1,10 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.blockchain;
 
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class EVMTests {
+class GasTests {
 
     @Test
     void testCalculateTransactionFee() {

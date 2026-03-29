@@ -23,7 +23,7 @@ public class Config {
     private static final Path BLOCKCHAIN_PATH = Path.of("src/main/resources/evm/blockchain");
 
     private static final Path IST_COIN_ARTIFACT_PATH =
-        Path.of("src/main/java/pt/tecnico/depchain/evm/build/ISTCoin.json");
+        Path.of("src/main/java/pt/tecnico/depchain/blockchain/build/ISTCoin.json");
 
     public static String getMembershipPath() { return MEMBERSHIP_PATH; }
 

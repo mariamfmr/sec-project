@@ -1,4 +1,4 @@
-package pt.tecnico.depchain.evm;
+package pt.tecnico.depchain.blockchain;
 
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
