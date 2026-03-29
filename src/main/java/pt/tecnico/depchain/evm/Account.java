@@ -2,7 +2,10 @@ package pt.tecnico.depchain.evm;
 
 import java.math.BigInteger;
 
-public  class Account {
+/**
+ * Represents a blockchain account.
+ */
+public class Account {
 
     private String address;
     private BigInteger balance;

@@ -69,6 +69,7 @@ public class BlockchainClient implements Closeable {
 
     // ------------------------------- TRANSACTIONS -------------------------------
 
+    // Creates and submits a transaction to the blockchain, optionally waiting for a reply.
     private String submitTransaction(String to, long value, String data, boolean waitReply) throws Exception {
         long nonce = getNextNonce(selfAddress);
         long gasLimit = getUserGasLimit();
@@ -199,27 +200,34 @@ public class BlockchainClient implements Closeable {
         executeContractFunctionWithValue(contractAddress, "095ea7b3", List.of(paddedSpender, paddedAmount), depCoinValue);
     }
 
+    // Retrieves the name of the token from the contract while transferring DepCoin.
     public String nameWithDepCoin(String contractAddress, long depCoinValue) {
         return decodeAbiString(callContractFunctionWithValue(contractAddress, "06fdde03", List.of(), depCoinValue));
     }
 
+    // Retrieves the symbol of the token from the contract while transferring DepCoin.
     public String symbolWithDepCoin(String contractAddress, long depCoinValue) {
         return decodeAbiString(callContractFunctionWithValue(contractAddress, "95d89b41", List.of(), depCoinValue));
     }
 
+    // Retrieves the number of decimals used by the token from the contract while transferring DepCoin.
     public BigInteger decimalsWithDepCoin(String contractAddress, long depCoinValue) {
         return decodeAbiUint256(callContractFunctionWithValue(contractAddress, "313ce567", List.of(), depCoinValue));
     }
 
+    // Retrieves the total supply of the token from the contract while transferring DepCoin.
     public BigInteger totalSupplyWithDepCoin(String contractAddress, long depCoinValue) {
         return decodeAbiUint256(callContractFunctionWithValue(contractAddress, "18160ddd", List.of(), depCoinValue));
     }
 
+
+    // Retrieves the token balance of a specific owner from the contract while transferring DepCoin.
     public BigInteger balanceOfWithDepCoin(String contractAddress, String owner, long depCoinValue) {
         String paddedOwner = padHexStringTo256Bit(owner);
         return decodeAbiUint256(callContractFunctionWithValue(contractAddress, "70a08231", List.of(paddedOwner), depCoinValue));
     }
 
+    // Retrieves the remaining allowance for a spender on behalf of an owner from the contract while transferring DepCoin.
     public BigInteger allowanceWithDepCoin(String contractAddress, String owner, String spender, long depCoinValue) {
         String paddedOwner = padHexStringTo256Bit(owner);
         String paddedSpender = padHexStringTo256Bit(spender);
@@ -229,6 +237,8 @@ public class BlockchainClient implements Closeable {
     }
 
     // ------------------------------- CONTRACT FUNCTION HELPERS -------------------------------
+
+    // Executes a contract function call with no value transfer.
     private String callContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
             long nonce = getNextNonce(selfAddress);
@@ -263,6 +273,7 @@ public class BlockchainClient implements Closeable {
         }
     }
 
+    // Executes a contract function call with a DepCoin value transfer.
     private String callContractFunctionWithValue(
         String contractAddress,
         String funcSelector,
@@ -305,6 +316,7 @@ public class BlockchainClient implements Closeable {
         }
     }
 
+    // Executes a contract function call without value transfer.
     private void executeContractFunction(String contractAddress, String funcSelector, List<String> args) {
         try {
             String encodedArgs = encodeArguments(funcSelector, args);
@@ -316,6 +328,7 @@ public class BlockchainClient implements Closeable {
         }
     }
 
+    // Executes a contract function call with a DepCoin value transfer.
     private void executeContractFunctionWithValue(
         String contractAddress,
         String funcSelector,
@@ -343,6 +356,7 @@ public class BlockchainClient implements Closeable {
 
     // ------------------------------- ABI ENCODING/DECODING HELPERS -------------------------------
 
+    // Encodes the function selector and arguments into ABI format for contract calls.
     private String encodeArguments(String funcSelector, List<String> args) {
         StringBuilder encoded = new StringBuilder(funcSelector);
         for (String arg : args) {
@@ -351,6 +365,7 @@ public class BlockchainClient implements Closeable {
         return encoded.toString();
     }
 
+    // Pads a hexadecimal string to 256 bits for ABI encoding.
     private String padHexStringTo256Bit(String hexString) {
         if (hexString.startsWith("0x")) {
             hexString = hexString.substring(2);
@@ -358,6 +373,7 @@ public class BlockchainClient implements Closeable {
         return "0".repeat(64 - hexString.length()) + hexString;
     }
 
+    // Decodes a 256-bit ABI-encoded unsigned integer from a hexadecimal string.
     private BigInteger decodeAbiUint256(String abiReturnHex) {
         if (abiReturnHex == null || abiReturnHex.isEmpty()) {
             return null;
@@ -376,6 +392,7 @@ public class BlockchainClient implements Closeable {
         return new BigInteger(word, 16);
     }
 
+    // Decodes an ABI-encoded string from a hexadecimal string.
     private String decodeAbiString(String abiReturnHex) {
         if (abiReturnHex == null || abiReturnHex.isEmpty()) {
             return null;
@@ -406,6 +423,7 @@ public class BlockchainClient implements Closeable {
         }
     }
 
+    // Removes the "0x" prefix from a hexadecimal string, if present.
     private String stripHexPrefix(String hex) {
         if (hex == null) {
             return "";

@@ -191,6 +191,7 @@ public class ClientMain {
                 System.out.println("[Client] Allowance: " + blockchainClient.allowance(Config.getContractAddress(), ownerAddress, spend));
                 break;
             case 10:
+                // Handle the mixed transaction option for ISTCoin, allowing the user to choose a function and send a DepCoin value with the contract call
                 handleISTCoinMixedTx(blockchainClient, scanner);
                 break;
             case 0:
@@ -201,6 +202,7 @@ public class ClientMain {
         }
     }
 
+    // Handles mixed ISTCoin transactions with DepCoin value transfer.
     private static void handleISTCoinMixedTx(BlockchainClient blockchainClient, Scanner scanner) {
         System.out.print("Contract address (leave empty for default ISTCoin): ");
         String contractAddressInput = scanner.nextLine().trim();
@@ -283,6 +285,7 @@ public class ClientMain {
         }
     }
 
+    // Prints the menu for mixed ISTCoin transactions with DepCoin value transfer.
     private static void printISTCoinMixedFunctionMenu() {
         System.out.println("> -------------------- Mixed Tx (Function + DepCoin Value) -------------------- <");
         System.out.println("    1 - name()");

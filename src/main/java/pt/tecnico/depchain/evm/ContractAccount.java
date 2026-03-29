@@ -3,6 +3,9 @@ package pt.tecnico.depchain.evm;
 import java.math.BigInteger;
 import java.util.Map;
 
+/**
+ * Represents a contract account on the blockchain, including its code and storage.
+ */
 public class ContractAccount extends Account {
 
     private final String code; 

@@ -102,4 +102,12 @@ public final class CryptoUtils {
             return in.readObject();
         }
     }
+
+    // Normalizes a hexadecimal string to ensure it has the "0x" prefix.
+    public static String normalizeHex(String hex) {
+        if (hex == null || hex.isEmpty()) {
+            return "0x";
+        }
+        return (hex.startsWith("0x") || hex.startsWith("0X")) ? hex : "0x" + hex;
+    }
 }

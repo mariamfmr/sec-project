@@ -2,6 +2,9 @@ package pt.tecnico.depchain.evm;
 
 import java.util.List;
 
+/**
+ * Represents a blockchain block, containing metadata and a list of transactions.
+ */
 public class Block {
     private final long number;
     private final String hash;

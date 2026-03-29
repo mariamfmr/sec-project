@@ -70,18 +70,6 @@ public class DepChainClient implements Closeable {
         }
     }
 
-    private void cInfo(String scope, String msg) {
-        System.out.println(ANSI_CYAN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
-    }
-
-    private void cSuccess(String scope, String msg) {
-        System.out.println(ANSI_GREEN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
-    }
-
-    private void cError(String scope, String msg) {
-        System.err.println(ANSI_RED + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
-    }
-
     public DepChainClient(String clientId, KeyPair keyPair) throws Exception {
         this.clientId = clientId;
         this.keyPair = keyPair;
@@ -260,6 +248,22 @@ public ClientReply awaitReply(String requestId, long timeoutMs) throws Exception
         }
 
         return Long.parseLong(reply.getReturnData());
+    }
+
+
+    /**
+     *   Helper methods for colored client logs
+     */
+    private void cInfo(String scope, String msg) {
+        System.out.println(ANSI_CYAN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void cSuccess(String scope, String msg) {
+        System.out.println(ANSI_GREEN + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
+    }
+
+    private void cError(String scope, String msg) {
+        System.err.println(ANSI_RED + "[CLIENT " + clientId + "][" + scope + "] " + msg + ANSI_RESET);
     }
 
     @Override

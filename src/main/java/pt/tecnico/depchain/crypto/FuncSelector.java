@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Utility class for calculating function selectors.
+ */
 public class FuncSelector {
 
     // Static function signatures
@@ -25,7 +28,7 @@ public class FuncSelector {
     public static String getFunctionSelector(String signature) {
         // Calculate the Keccak-256 hash of the function signature
         String hash = Hash.sha3String(signature);
-        // Return the first 4 bytes (8 hex characters) of the hash
+        // Return the first 4 bytes of the hash
         return "0x" + hash.substring(2, 10);
     }
 

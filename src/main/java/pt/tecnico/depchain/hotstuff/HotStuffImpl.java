@@ -52,6 +52,9 @@ public class HotStuffImpl {
     private static final String ANSI_RED = "\u001B[31m";
     private static final String ANSI_ORANGE = "\u001B[38;5;208m";
 
+    /**
+     *   Helper methods for colored client logs
+     */
     private void hsInfo(String scope, String msg) {
         System.out.println(ANSI_BLUE + "[HOTSTUFF " + id + "][" + scope + "] " + msg + ANSI_RESET);
     }
@@ -893,7 +896,6 @@ public class HotStuffImpl {
         if (ancestor == null) return true;
 
         Node current = node;
-        // TODO hardcoded limit isn't a viable future solution
         for (int depth = 0; depth < 100 && current != null; depth++) {
             if (current.equals(ancestor)) {
                 return true;
@@ -1255,6 +1257,7 @@ public class HotStuffImpl {
         return batch;
     }
 
+    // Parses a transaction command from a client request and decodes it into a Transaction object.
     private Transaction parseTransactionCommand(String command) {
         try {
             return ClientRequest.decodeTransaction(command);
@@ -1273,7 +1276,7 @@ public class HotStuffImpl {
 
         // Get block number and hash from blockchain state
         List<Block> chain = blockchain.getChain();
-        long blockNumber = blockchain.getBlockNumber(); // TODO , used to be long blockNumber = chain.size();
+        long blockNumber = blockchain.getBlockNumber();
         String previousHash = blockchain.getPreviousHash();
         System.out.println("[buildBlockFromMempool] Current chain tip: blockNumber=" + blockNumber + ", previousHash=" +
                            previousHash);
@@ -1286,7 +1289,7 @@ public class HotStuffImpl {
         // Select valid transactions while enforcing per-sender nonce order and block gas cap
         Map<String, Long> expectedNonces = new HashMap<>();
         List<Transaction> selected = new ArrayList<>();
-        long selectedGasLimit = 0L; // TODO
+        long selectedGasLimit = 0L; 
 
         for (Transaction tx : candidates) {
             long expectedNonce = expectedNonces.computeIfAbsent(tx.getFrom(), blockchain::getAccountNonce);
@@ -1328,13 +1331,14 @@ public class HotStuffImpl {
         if (nonceComparison != 0) return nonceComparison;
 
         // Secondary: Descending gas price
-        int gasPriceComparison = Long.compare(tx2.getGasLimit(), tx1.getGasLimit()); // TODO (deveria ser gasused)
+        int gasPriceComparison = Long.compare(tx2.getGasLimit(), tx1.getGasLimit());
         if (gasPriceComparison != 0) return gasPriceComparison;
 
         // Tertiary: Lexicographical order of 'from' address
         return tx1.getFrom().compareTo(tx2.getFrom());
     }
 
+    // Encodes a block and its associated client requests into a command string for consensus.
     protected String encodeBlockCommand(Block block, List<ClientRequest> requests) {
         JsonObject payload = new JsonObject();
         payload.add("block", gson.toJsonTree(block));
@@ -1353,6 +1357,7 @@ public class HotStuffImpl {
         return BLOCK_CMD_PREFIX + b64;
     }
 
+    // Decodes an encoded block command string into a JSON object.
     protected JsonObject decodeBlockCommand(String encoded) {
         try {
             if (encoded == null || !encoded.startsWith(BLOCK_CMD_PREFIX)) {
@@ -1366,6 +1371,7 @@ public class HotStuffImpl {
         }
     }
 
+    // Extracts a Block object from a JSON object payload.
     protected Block extractBlock(JsonObject payload) {
         try {
             if (payload == null || !payload.has("block")) {
@@ -1379,6 +1385,7 @@ public class HotStuffImpl {
         }
     }
 
+    // Validates if the leader's proposed block is valid.
     protected boolean isLeaderProposalValid(Block block) {
         if (block == null || block.getTransactions() == null || block.getTransactions().isEmpty()) {
             hsInfo("CONSENSUS", "[REPLICA" + id + "] Block is empty");
