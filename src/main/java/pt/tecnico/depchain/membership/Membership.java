@@ -41,6 +41,28 @@ public final class Membership {
     // Blockchain Addresses
     private static final Map<String, String> ADDRESSMAP = new ConcurrentHashMap<>();
 
+    public static PrivateKey getPrivateKey(String replicaId) { return PRIVATE_KEYS.get(replicaId); }
+
+    public static PublicKey getPublicKey(String id) { return PUBLIC_KEYS.get(id); }
+
+    public static String getHost(String id) { return HOSTS.get(id); }
+
+    public static String getClientHost(String id) { return CLIENTHOSTS.get(id); }
+
+    public static Integer getPort(String id) { return PORTS.get(id); }
+
+    public static Integer getClientPort(String id) { return CLIENTPORTS.get(id); }
+
+    public static Map<String, Integer> getReplicaMembersPorts() { return new HashMap<>(PORTS); }
+
+    public static Map<String, String> getReplicaMembersHosts() { return new HashMap<>(HOSTS); }
+
+    public static Map<String, Integer> getClientMembersPorts() { return new HashMap<>(CLIENTPORTS); }
+
+    public static Map<String, String> getClientMembersHosts() { return new HashMap<>(CLIENTHOSTS); }
+
+    public static String getAddress(String id) { return getCanonicalAddress(id); }
+
     // Registers replica 
     public static void register(String id, String host, int port, String selfAddress) {
         if (id == null) return;
@@ -102,10 +124,7 @@ public final class Membership {
         }
     }
 
-    public static PrivateKey getPrivateKey(String replicaId) { return PRIVATE_KEYS.get(replicaId); }
-
-    public static PublicKey getPublicKey(String id) { return PUBLIC_KEYS.get(id); }
-
+    // Retrieves the ID of a replica or client based on its host and port.
     public static String getId(String host, int port) {
         for (String id : HOSTS.keySet()) {
             if (HOSTS.get(id).equals(host) && PORTS.get(id) == port) {
@@ -120,32 +139,16 @@ public final class Membership {
         return null;
     }
 
-    public static String getHost(String id) { return HOSTS.get(id); }
-
-    public static String getClientHost(String id) { return CLIENTHOSTS.get(id); }
-
-    public static Integer getPort(String id) { return PORTS.get(id); }
-
-    public static Integer getClientPort(String id) { return CLIENTPORTS.get(id); }
-
-    public static Map<String, Integer> getReplicaMembersPorts() { return new HashMap<>(PORTS); }
-
-    public static Map<String, String> getReplicaMembersHosts() { return new HashMap<>(HOSTS); }
-
-    public static Map<String, Integer> getClientMembersPorts() { return new HashMap<>(CLIENTPORTS); }
-
-    public static Map<String, String> getClientMembersHosts() { return new HashMap<>(CLIENTHOSTS); }
-
-    public static String getAddress(String id) { return getCanonicalAddress(id); }
-
+    // Retrieves the canonical blockchain address for a given ID.
     public static String getCanonicalAddress(String id) {
         PublicKey publicKey = PUBLIC_KEYS.get(id);
         if (publicKey == null) {
-            return normalizeAddress(ADDRESSMAP.get(id));
+            return CryptoUtils.normalizeHex(ADDRESSMAP.get(id));
         }
         return deriveAddressFromPublicKey(publicKey);
     }
 
+    // Derives a blockchain address from a public key.
     public static String deriveAddressFromPublicKey(PublicKey publicKey) {
         if (publicKey == null) {
             throw new IllegalArgumentException("Public key cannot be null");
@@ -164,17 +167,9 @@ public final class Membership {
         return address.toString();
     }
 
-    public static String getIdFromPublicKey(PublicKey publicKey) {
-        for (Map.Entry<String, PublicKey> entry : PUBLIC_KEYS.entrySet()) {
-            if (entry.getValue().equals(publicKey)) {
-                return entry.getKey();
-            }
-        }
-        return null;
-    }
-
+    // Retrieves the ID associated with a given blockchain address.
     public static String getIdFromAddress(String address) {
-        String normalized = normalizeAddress(address);
+        String normalized = CryptoUtils.normalizeHex(address);
         if (normalized == null) {
             return null;
         }
@@ -187,7 +182,7 @@ public final class Membership {
         }
 
         for (Map.Entry<String, String> entry : ADDRESSMAP.entrySet()) {
-            String configured = normalizeAddress(entry.getValue());
+            String configured = CryptoUtils.normalizeHex(entry.getValue());
             if (configured != null && configured.equals(normalized)) {
                 return entry.getKey();
             }
@@ -195,42 +190,29 @@ public final class Membership {
         return null;
     }
 
+    // Checks if a given blockchain address is owned by the ID.
     public static boolean isAddressOwnedById(String id, String address) {
         if (id == null || address == null) {
             return false;
         }
 
-        String normalized = normalizeAddress(address);
+        String normalized = CryptoUtils.normalizeHex(address);
         String canonical = getCanonicalAddress(id);
         if (canonical != null && canonical.equals(normalized)) {
             return true;
         }
 
-        String configured = normalizeAddress(ADDRESSMAP.get(id));
+        String configured = CryptoUtils.normalizeHex(ADDRESSMAP.get(id));
         return configured != null && configured.equals(normalized);
     }
 
+    // Retrieves the client ID associated with a given blockchain address.
     public static String getClientIdFromAddress(String address) {
         String id = getIdFromAddress(address);
         if (id == null) {
             return null;
         }
         return CLIENTHOSTS.containsKey(id) ? id : null;
-    }
-
-    private static String normalizeAddress(String address) {
-        if (address == null) {
-            return null;
-        }
-        String trimmed = address.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-
-        if (trimmed.startsWith("0x") || trimmed.startsWith("0X")) {
-            return "0x" + trimmed.substring(2).toLowerCase();
-        }
-        return "0x" + trimmed.toLowerCase();
     }
 
     // Builds and stores symmetric DH MAC keys for all known peers using ECDH

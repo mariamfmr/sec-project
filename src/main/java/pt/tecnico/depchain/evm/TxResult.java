@@ -6,6 +6,9 @@ import java.security.PublicKey;
 
 import pt.tecnico.depchain.crypto.CryptoUtils;
 
+/**
+ * Represents the result of a transaction execution.
+ */
 public class TxResult implements Serializable {
 
     private final Transaction transaction;

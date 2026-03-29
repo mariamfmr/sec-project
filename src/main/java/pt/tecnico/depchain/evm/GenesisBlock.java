@@ -14,6 +14,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Represents the genesis block of the blockchain, which initializes the blockchain's state and accounts.
+ */
 public class GenesisBlock extends Block {
     private final Map<String, Account> state;
 
@@ -26,6 +29,7 @@ public class GenesisBlock extends Block {
         return this.state;
     }
 
+    // Loads a GenesisBlock from a JSON file.
     public static GenesisBlock loadFromJson(Path filePath) throws IOException {
         String content = Files.readString(filePath);
         Gson gson = new Gson();
@@ -96,6 +100,7 @@ public class GenesisBlock extends Block {
         return block;
     }
 
+    // Converts the GenesisBlock into a Block object.
     public Block GenesisToBlock() {
         return new Block(getNumber(), getHash(), getPreviousHash(), getTransactions(), "" );
     }

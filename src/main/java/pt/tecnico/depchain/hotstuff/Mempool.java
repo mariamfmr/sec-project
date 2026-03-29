@@ -10,14 +10,15 @@ import java.util.Set;
 import java.util.LinkedList;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Represents the mempool, a temporary storage for pending transactions before they are included in a block.
+ */
 public class Mempool {
     
     private final Queue<Transaction> transactions = new LinkedList<>();
     private final Set<String> txKeys = ConcurrentHashMap.newKeySet();
 
-    /**
-     * Add a transaction to the mempool if not already present.
-     */
+    // Add a transaction to the mempool if not already present.
     public synchronized void add(Transaction tx) {
         if (tx == null) return;
         
@@ -28,9 +29,7 @@ public class Mempool {
         }
     }
 
-    /**
-     * Get all pending transactions.
-     */
+    // Get all pending transactions.
     public synchronized List<Transaction> getPending(boolean sortByFee) {
         List<Transaction> pending = new ArrayList<>(transactions);
         
@@ -42,16 +41,12 @@ public class Mempool {
         return pending;
     }
 
-    /**
-     * Get all pending transactions (unsorted).
-     */
+    // Get all pending transactions (unsorted).
     public synchronized List<Transaction> getPending() {
         return getPending(false);
     }
 
-    /**
-     * Remove transactions from the mempool (called after block is committed).
-     */
+    // Remove transactions from the mempool (called after block is committed).
     public synchronized void remove(List<Transaction> committedTxs) {
         if (committedTxs == null || committedTxs.isEmpty()) return;
         
@@ -65,31 +60,20 @@ public class Mempool {
         transactions.removeIf(tx -> committedKeys.contains(txKey(tx)));
     }
 
-    /**
-     * Check if a transaction exists in the mempool.
-     */
+    // Check if a transaction exists in the mempool.
     public synchronized boolean contains(Transaction tx) {
         return txKeys.contains(txKey(tx));
     }
 
-    /**
-     * Get mempool size.
-     */
     public synchronized int size() {
         return transactions.size();
     }
 
-    /**
-     * Clear all transactions from the mempool.
-     */
     public synchronized void clear() {
         transactions.clear();
         txKeys.clear();
     }
 
-    /**
-     * Generate a unique key for a transaction based on its fields.
-     */
     private String txKey(Transaction tx) {
         return String.join("|",
             tx.getFrom() == null ? "null" : tx.getFrom(),

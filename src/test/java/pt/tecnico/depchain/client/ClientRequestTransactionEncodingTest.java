@@ -10,6 +10,7 @@ import pt.tecnico.depchain.evm.Transaction;
 class ClientRequestTransactionEncodingTest {
 
     @Test
+    // Tests that encoding and decoding a transaction preserves its data and uses the unified "TX:" prefix.
     void encodeTransaction_usesUnifiedPrefixAndRoundTrips() throws Exception {
         Transaction tx = Transaction.fromGenesis(
             "0xsender",
@@ -29,6 +30,7 @@ class ClientRequestTransactionEncodingTest {
     }
 
     @Test
+    // Tests that decoding transactions with prefixes ("EXTERNAL:" and "CONTRACT:") works correctly.
     void decodeTransaction_acceptsLegacyPrefixes() throws Exception {
         Transaction tx = Transaction.fromGenesis(
             "0xfrom",
@@ -50,6 +52,7 @@ class ClientRequestTransactionEncodingTest {
     }
 
     @Test
+    // Tests that decoding a transaction with an unknown prefix throws an IllegalArgumentException.
     void decodeTransaction_rejectsUnknownPrefix() throws Exception {
         Transaction tx = Transaction.fromGenesis(
             "0xfrom",

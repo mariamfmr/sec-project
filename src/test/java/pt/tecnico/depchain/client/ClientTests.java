@@ -13,8 +13,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientTests {
-
+    
     @Test
+    // Tests that awaitReply correctly waits for f+1 matching replies and handles Byzantine replies.
     void testAwaitReplyWithFPlusOneCorrectReplies() throws Exception {
         String id = "client1";
         PrivateKey privateKey = Membership.getPrivateKey(id);

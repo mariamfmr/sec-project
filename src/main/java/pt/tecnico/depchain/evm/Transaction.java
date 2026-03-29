@@ -7,6 +7,12 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 
+import pt.tecnico.depchain.crypto.CryptoUtils;
+
+/**
+ * Represents a blockchain transaction.
+ * Transactions can be signed and verified for authenticity and integrity.
+ */
 public class Transaction implements Serializable {
     private final String from;
     private final String to;
@@ -14,7 +20,7 @@ public class Transaction implements Serializable {
     private final String input;
     private long gasLimit;
     private long gasPrice;
-    private final long nonce;    // prevent replay attacks
+    private final long nonce;   
     private final boolean genesisTransaction;
     private byte[] signature;
 
@@ -39,6 +45,7 @@ public class Transaction implements Serializable {
         this.genesisTransaction = genesisTransaction;
     }
 
+    // Creates a new transaction with the specified parameters and signs it using the provided key pair.
     public static Transaction create(String from,
                                      String to,
                                      long value,
@@ -52,6 +59,7 @@ public class Transaction implements Serializable {
         return transaction;
     }
 
+    // Creates a transaction specifically for the genesis block with the given parameters.
     public static Transaction fromGenesis(String from,
                                           String to,
                                           long value,
@@ -128,7 +136,7 @@ public class Transaction implements Serializable {
     }
 
     protected byte[] getSigningBytes() {
-        String normalizedInput = normalizeHex(getInput());
+        String normalizedInput = CryptoUtils.normalizeHex(getInput());
         String data = String.join("|",
             from == null ? "" : from,
             to == null ? "" : to,
@@ -139,13 +147,6 @@ public class Transaction implements Serializable {
             normalizedInput
         );
         return data.getBytes(StandardCharsets.UTF_8);
-    }
-
-    private String normalizeHex(String hex) {
-        if (hex == null || hex.isEmpty()) {
-            return "0x";
-        }
-        return (hex.startsWith("0x") || hex.startsWith("0X")) ? hex : "0x" + hex;
     }
 
     @Override

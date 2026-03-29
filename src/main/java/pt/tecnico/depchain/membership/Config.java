@@ -2,6 +2,9 @@ package pt.tecnico.depchain.membership;
 
 import java.nio.file.Path;
 
+/**
+ * Provides configuration paths and constants for the DepChain system.
+ */
 public class Config {
     private static final String MEMBERSHIP_PATH = "src/main/java/pt/tecnico/depchain/membership/";
     private static final String MEMBERSHIP_CSV = MEMBERSHIP_PATH + "membership.csv";
