@@ -141,9 +141,14 @@ public final class Membership {
 
     // Retrieves the canonical blockchain address for a given ID.
     public static String getCanonicalAddress(String id) {
+        String configuredAddress = CryptoUtils.normalizeHex(ADDRESSMAP.get(id));
+        if (configuredAddress != null) {
+            return configuredAddress;
+        }
+
         PublicKey publicKey = PUBLIC_KEYS.get(id);
         if (publicKey == null) {
-            return CryptoUtils.normalizeHex(ADDRESSMAP.get(id));
+            return null;
         }
         return deriveAddressFromPublicKey(publicKey);
     }

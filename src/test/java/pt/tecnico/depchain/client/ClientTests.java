@@ -5,12 +5,22 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import pt.tecnico.depchain.client.ClientReply;
 import pt.tecnico.depchain.client.DepChainClient;
+import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
 class ClientTests {
+    @BeforeAll
+    static void setupMembership() throws Exception {
+        Membership.loadCsvFile(Config.getMembershipCsv(), false);
+        Membership.loadCsvFile(Config.getClientsCsv(), true);
+        Membership.loadKeyStore(Config.getKeysTruststorePath(), Config.getKeyTruststorePassword());
+        Membership.loadKeyStore(Config.getKeysClientTruststorePath(), Config.getKeyTruststorePassword());
+    }
+
     @Test
     // Tests that awaitReply correctly waits for f+1 matching replies and handles Byzantine replies.
     void testAwaitReplyWithFPlusOneCorrectReplies() throws Exception {
