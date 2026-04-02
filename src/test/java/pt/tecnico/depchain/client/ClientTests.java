@@ -1,19 +1,16 @@
 package pt.tecnico.depchain.client;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-
+import org.junit.jupiter.api.Test;
 import pt.tecnico.depchain.client.ClientReply;
 import pt.tecnico.depchain.client.DepChainClient;
 import pt.tecnico.depchain.membership.Membership;
 
-import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.*;
-
 class ClientTests {
-    
     @Test
     // Tests that awaitReply correctly waits for f+1 matching replies and handles Byzantine replies.
     void testAwaitReplyWithFPlusOneCorrectReplies() throws Exception {
@@ -26,7 +23,7 @@ class ClientTests {
         // Simulate replies with null returnData
         ClientReply reply1 = new ClientReply("replica1", "req1", 1, true, null, "RETURN");
         ClientReply reply2 = new ClientReply("replica2", "req1", 1, true, null, "RETURN");
-        ClientReply reply3 = new ClientReply("replica3", "req1", 1, true, "data2", "RETURN"); // Byzantine reply
+        ClientReply reply3 = new ClientReply("replica3", "req1", 1, true, "data2", "RETURN");  // Byzantine reply
 
         client.trackReply(reply1);
         client.trackReply(reply2);

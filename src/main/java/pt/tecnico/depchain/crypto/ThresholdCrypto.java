@@ -97,7 +97,6 @@ public final class ThresholdCrypto {
     // Produce a partial signature (SigShare) for the given message bytes.
     public static SigShare sign(byte[] message, KeyShare share) { return share.sign(message); }
 
-    
     // Combines and validates k SigShares into a single signature for QC storage.
     public static byte[] combine(byte[] message, SigShare[] shares, GroupKey groupKey) throws Exception {
         boolean ok = SigShare.verify(message, shares, groupKey.getK(), groupKey.getL(), groupKey.getModulus(),

@@ -3,8 +3,8 @@ package pt.tecnico.depchain.crypto;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import pt.tecnico.depchain.membership.Membership;
 import pt.tecnico.depchain.membership.Config;
+import pt.tecnico.depchain.membership.Membership;
 import threshsig.GroupKey;
 import threshsig.KeyShare;
 
@@ -13,7 +13,6 @@ import threshsig.KeyShare;
  * Reads the replica list from membership.csv.
  */
 public class ThresholdKeyGen {
-
     public static void main(String[] args) throws Exception {
         Membership.loadCsvFile(Config.getMembershipCsv(), false);
 

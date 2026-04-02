@@ -39,7 +39,9 @@ public class Config {
 
     public static String getThresholdGroupKeyPath() { return THRESHOLD_GROUP_KEY_PATH; }
 
-    public static String getThresholdShareKeyPath(String replicaId) { return THRESHOLD_SHARE_KEY_PREFIX + replicaId + ".key"; }
+    public static String getThresholdShareKeyPath(String replicaId) {
+        return THRESHOLD_SHARE_KEY_PREFIX + replicaId + ".key";
+    }
 
     public static String getKeyTruststorePassword() { return KEY_TRUSTSTORE_PASSWORD; }
 

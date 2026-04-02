@@ -18,7 +18,7 @@ import pt.tecnico.depchain.membership.Membership;
  * ACKs are also authenticated and verified here.
  *
  *   AuthenticatedPerfectLink  ← auth (HMAC + ECDSA)
- *       └─ PerfectLink        ← de-duplication 
+ *       └─ PerfectLink        ← de-duplication
  *           └─ StubbornLink   ← retry loop until ACK
  *               └─ FairLossLink ← raw UDP send / receive
  */
@@ -37,7 +37,6 @@ public final class AuthenticatedPerfectLink {
         PerfectLink pl = new PerfectLink(sl);
         return new AuthenticatedPerfectLink(pl, fll);
     }
-
 
     // Constructs the payload bytes by combining the sender ID, sequence number, and content
     public static byte[] payloadBytes(String senderId, long seq, byte[] content) {
@@ -85,7 +84,7 @@ public final class AuthenticatedPerfectLink {
         return createDataMessage(content, seq, senderId, mac, sig);
     }
 
-    // Builds an authenticated message, hands it to PerfectLink#pSend which drives the 
+    // Builds an authenticated message, hands it to PerfectLink#pSend which drives the
     // StubbornLink retry loop, then verifies the HMAC and signature on the returned ACK.
     public boolean aplSend(String host, int port, byte[] content, String senderId, PrivateKey sk, int timeoutMs)
         throws Exception {

@@ -85,14 +85,13 @@ class AuthenticatedPerfectLinkTest {
         assertEquals(senderId, msg.getSenderId());
     }
 
-    
     // Builds a valid replica1 message authenticated with the replica2-replica1 shared MAC key.
     private static Message buildValidMsg(long seq, byte[] content) throws Exception {
         PrivateKey sk1 = Membership.getPrivateKey("replica1");
         byte[] dhKey = Membership.getDHMacKey("replica2", "replica1");
         return AuthenticatedPerfectLink.buildAuthenticatedMessage(content, seq, "replica1", sk1, dhKey);
     }
-    
+
     // Sends a serialized protobuf message over UDP to the provided local test port.
     private static void sendToPort(int port, Message msg) throws Exception {
         try (DatagramSocket client = new DatagramSocket()) {
@@ -206,7 +205,7 @@ class AuthenticatedPerfectLinkTest {
                 }
             });
 
-            Thread.sleep(150); 
+            Thread.sleep(150);
 
             boolean acked = clientApl.aplSend("localhost", serverPort, content, "replica2", sk2, 2000);
 

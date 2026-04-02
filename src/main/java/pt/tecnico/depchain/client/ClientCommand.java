@@ -4,7 +4,6 @@ import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-
 /**
  * ClientCommand represents a command sent by a client to the service.
  */

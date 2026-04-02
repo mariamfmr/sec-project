@@ -4,7 +4,6 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Scanner;
-
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
@@ -13,7 +12,6 @@ import pt.tecnico.depchain.membership.Membership;
  * It initializes the client, connects to a replica, and allows the user to send commands.
  */
 public class ClientMain {
-
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
             System.err.println("Usage: ClientMain <clientId>");
@@ -40,19 +38,18 @@ public class ClientMain {
         // Initialize client and blockchain client, and start interactive menu
         try (DepChainClient depChainClient = new DepChainClient(clientId, new KeyPair(pk, sk));
 
-            BlockchainClient blockchainClient = new BlockchainClient(selfAddress, new KeyPair(pk, sk), depChainClient);
+             BlockchainClient blockchainClient = new BlockchainClient(selfAddress, new KeyPair(pk, sk), depChainClient);
 
-            Scanner scanner = new Scanner(System.in)) {
-            
+             Scanner scanner = new Scanner(System.in)) {
             // Start listening for replies
             depChainClient.listenForReplies();
 
-            System.out.println("[Client] Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
+            System.out.println(
+                "[Client] Client initialized. Enter commands to send to the blockchain (type 'exit' to quit):");
 
             while (true) {
-
                 // Small delay to ensure menu is printed after any incoming replies
-                Thread.sleep(100); 
+                Thread.sleep(100);
 
                 // Print menu and read user input
                 printMenu(clientId);
@@ -67,15 +64,12 @@ public class ClientMain {
                 }
 
                 try {
-
                     // Handle the selected menu option
                     handleMenuOption(Integer.parseInt(option), blockchainClient, scanner);
 
                 } catch (NumberFormatException e) {
-
                     System.out.println("[Client] Invalid option! Please enter a number.");
                 } catch (Exception e) {
-
                     System.err.println("[Client] Error: " + e.getMessage());
                 }
             }
@@ -96,7 +90,8 @@ public class ClientMain {
     }
 
     // Handles the user's menu selection and executes the corresponding blockchain operations.
-    private static void handleMenuOption(int option, BlockchainClient blockchainClient, Scanner scanner) throws Exception {
+    private static void handleMenuOption(int option, BlockchainClient blockchainClient, Scanner scanner)
+        throws Exception {
         switch (option) {
             case 1:
                 handleDepCoinTransfer(blockchainClient, scanner);
@@ -113,7 +108,8 @@ public class ClientMain {
         }
     }
 
-    // Handles the DepCoin transfer operation by prompting the user for receiver address and amount, then executing the transfer.
+    // Handles the DepCoin transfer operation by prompting the user for receiver address and amount, then executing the
+    // transfer.
     private static void handleDepCoinTransfer(BlockchainClient blockchainClient, Scanner scanner) throws Exception {
         System.out.print("Insert receiver address: ");
         String receiver = scanner.nextLine().trim();
@@ -124,7 +120,8 @@ public class ClientMain {
         blockchainClient.executeExternal(receiver, amount);
     }
 
-    // Handles the ISTCoin menu by displaying options related to ISTCoin operations and executing the selected operation based on user input.
+    // Handles the ISTCoin menu by displaying options related to ISTCoin operations and executing the selected operation
+    // based on user input.
     private static void handleISTCoinMenu(BlockchainClient blockchainClient, Scanner scanner) {
         printISTCoinMenu();
         System.out.print("$ Select an option: ");
@@ -145,16 +142,20 @@ public class ClientMain {
                 break;
             case 4:
                 // Retrieve and display the total supply of ISTCoin from the blockchain client
-                System.out.println("[Client] Total supply: " + blockchainClient.totalSupply(Config.getContractAddress()));
+                System.out.println("[Client] Total supply: " +
+                                   blockchainClient.totalSupply(Config.getContractAddress()));
                 break;
             case 5:
-                // Prompt the user for an owner address, then retrieve and display the balance of that address for ISTCoin from the blockchain client
+                // Prompt the user for an owner address, then retrieve and display the balance of that address for
+                // ISTCoin from the blockchain client
                 System.out.print("Insert owner address: ");
                 String owner = scanner.nextLine().trim();
-                System.out.println("[Client] Balance of " + owner + ": " + blockchainClient.balanceOf(Config.getContractAddress(), owner));
+                System.out.println("[Client] Balance of " + owner + ": " +
+                                   blockchainClient.balanceOf(Config.getContractAddress(), owner));
                 break;
             case 6:
-                // Prompt the user for a receiver address and amount, then execute a transfer of ISTCoin to the specified receiver and amount using the blockchain client
+                // Prompt the user for a receiver address and amount, then execute a transfer of ISTCoin to the
+                // specified receiver and amount using the blockchain client
                 System.out.print("Insert receiver address: ");
                 String receiver = scanner.nextLine().trim();
                 System.out.print("Insert amount to transfer: ");
@@ -163,7 +164,9 @@ public class ClientMain {
                 System.out.println("[Client] Transfer request sent.");
                 break;
             case 7:
-                // Prompt the user for an owner address, receiver address, and amount, then execute a transfer of ISTCoin from the specified owner to the receiver with the specified amount using the blockchain client
+                // Prompt the user for an owner address, receiver address, and amount, then execute a transfer of
+                // ISTCoin from the specified owner to the receiver with the specified amount using the blockchain
+                // client
                 System.out.print("Insert owner address: ");
                 String from = scanner.nextLine().trim();
                 System.out.print("Insert receiver address: ");
@@ -174,7 +177,8 @@ public class ClientMain {
                 System.out.println("[Client] TransferFrom request sent.");
                 break;
             case 8:
-                // Prompt the user for a spender address and amount, then execute an approval of ISTCoin for the specified spender and amount using the blockchain client
+                // Prompt the user for a spender address and amount, then execute an approval of ISTCoin for the
+                // specified spender and amount using the blockchain client
                 System.out.print("Insert spender address: ");
                 String spender = scanner.nextLine().trim();
                 System.out.print("Insert amount: ");
@@ -183,15 +187,18 @@ public class ClientMain {
                 System.out.println("[Client] Approve request sent.");
                 break;
             case 9:
-                // Prompt the user for an owner address and spender address, then retrieve and display the allowance of ISTCoin for the specified owner and spender from the blockchain client
+                // Prompt the user for an owner address and spender address, then retrieve and display the allowance of
+                // ISTCoin for the specified owner and spender from the blockchain client
                 System.out.print("Insert owner address: ");
                 String ownerAddress = scanner.nextLine().trim();
                 System.out.print("Insert spender address: ");
                 String spend = scanner.nextLine().trim();
-                System.out.println("[Client] Allowance: " + blockchainClient.allowance(Config.getContractAddress(), ownerAddress, spend));
+                System.out.println("[Client] Allowance: " +
+                                   blockchainClient.allowance(Config.getContractAddress(), ownerAddress, spend));
                 break;
             case 10:
-                // Handle the mixed transaction option for ISTCoin, allowing the user to choose a function and send a DepCoin value with the contract call
+                // Handle the mixed transaction option for ISTCoin, allowing the user to choose a function and send a
+                // DepCoin value with the contract call
                 handleISTCoinMixedTx(blockchainClient, scanner);
                 break;
             case 0:
@@ -220,21 +227,22 @@ public class ClientMain {
                 System.out.println("[Client] name: " + blockchainClient.nameWithDepCoin(contractAddress, depCoinValue));
                 break;
             case 2:
-                System.out.println("[Client] symbol: " + blockchainClient.symbolWithDepCoin(contractAddress, depCoinValue));
+                System.out.println("[Client] symbol: " +
+                                   blockchainClient.symbolWithDepCoin(contractAddress, depCoinValue));
                 break;
             case 3:
-                System.out.println("[Client] decimals: " + blockchainClient.decimalsWithDepCoin(contractAddress, depCoinValue));
+                System.out.println("[Client] decimals: " +
+                                   blockchainClient.decimalsWithDepCoin(contractAddress, depCoinValue));
                 break;
             case 4:
-                System.out.println("[Client] totalSupply: " + blockchainClient.totalSupplyWithDepCoin(contractAddress, depCoinValue));
+                System.out.println("[Client] totalSupply: " +
+                                   blockchainClient.totalSupplyWithDepCoin(contractAddress, depCoinValue));
                 break;
             case 5:
                 System.out.print("Insert owner address: ");
                 String mixedOwner = scanner.nextLine().trim();
-                System.out.println(
-                    "[Client] balanceOf(" + mixedOwner + "): "
-                        + blockchainClient.balanceOfWithDepCoin(contractAddress, mixedOwner, depCoinValue)
-                );
+                System.out.println("[Client] balanceOf(" + mixedOwner + "): " +
+                                   blockchainClient.balanceOfWithDepCoin(contractAddress, mixedOwner, depCoinValue));
                 break;
             case 6:
                 System.out.print("Insert receiver address: ");
@@ -267,15 +275,9 @@ public class ClientMain {
                 String allowanceOwner = scanner.nextLine().trim();
                 System.out.print("Insert spender address: ");
                 String allowanceSpender = scanner.nextLine().trim();
-                System.out.println(
-                    "[Client] allowance: "
-                        + blockchainClient.allowanceWithDepCoin(
-                            contractAddress,
-                            allowanceOwner,
-                            allowanceSpender,
-                            depCoinValue
-                        )
-                );
+                System.out.println("[Client] allowance: " +
+                                   blockchainClient.allowanceWithDepCoin(contractAddress, allowanceOwner,
+                                                                         allowanceSpender, depCoinValue));
                 break;
             case 0:
                 System.out.println("[Client] Returning to ISTCoin menu...");
@@ -300,7 +302,7 @@ public class ClientMain {
         System.out.println("    0 - Return");
         System.out.println("> ---------------------------------------------------------------------------- <");
     }
-    
+
     // Prints the menu options related to ISTCoin operations for the user to select from.
     private static void printISTCoinMenu() {
         System.out.println("> ----------------------------- ISTCoin Functions ----------------------------- <");

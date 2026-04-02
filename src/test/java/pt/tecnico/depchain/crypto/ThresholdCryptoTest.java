@@ -125,22 +125,16 @@ class ThresholdCryptoTest {
     void leaderSignsWithGarbageData_failsVerification() throws Exception {
         SigShare garbageSigShare = keyShares[0].sign(GARBAGE_MESSAGE);
 
-        SigShare[] validShares = new SigShare[] {
-            garbageSigShare, // Garbage signature from the leader
-            keyShares[1].sign(MESSAGE),
-            keyShares[2].sign(MESSAGE)
-        };
+        SigShare[] validShares = new SigShare[] {garbageSigShare,  // Garbage signature from the leader
+                                                 keyShares[1].sign(MESSAGE), keyShares[2].sign(MESSAGE)};
 
-        Exception exception = assertThrows(
-            Exception.class,
-            () -> ThresholdCrypto.combine(MESSAGE, validShares, groupKey),
-            "ThresholdCrypto.combine should fail when one of the shares is invalid"
-        );
+        Exception exception = assertThrows(Exception.class,
+                                           ()
+                                               -> ThresholdCrypto.combine(MESSAGE, validShares, groupKey),
+                                           "ThresholdCrypto.combine should fail when one of the shares is invalid");
 
-        assertTrue(
-            exception.getMessage().contains("SigShare verification failed"),
-            "Expected SigShare verification failure due to garbage data"
-        );
+        assertTrue(exception.getMessage().contains("SigShare verification failed"),
+                   "Expected SigShare verification failure due to garbage data");
     }
 
     // Verifies serializing and deserializing a share preserves its usability in combination.

@@ -11,14 +11,13 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
+import pt.tecnico.depchain.blockchain.Block;
+import pt.tecnico.depchain.blockchain.Transaction;
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
 
-import pt.tecnico.depchain.blockchain.Block;
-import pt.tecnico.depchain.blockchain.Transaction;
-
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
-class HotStuffIntegrationTest { 
+class HotStuffIntegrationTest {
     private static final String[] IDS = {"replica1", "replica2", "replica3", "replica4"};
     private static final AtomicInteger NEXT_PORT_BASE = new AtomicInteger(20000);
     private int[] ports;
@@ -391,8 +390,8 @@ class HotStuffIntegrationTest {
         List<HotStuffImpl> replicas = List.of(r1, r2, r3, r4);
 
         // Create two transactions with the same sender but out of order
-        Transaction tx1 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L, ""); // Nonce = 0
-        Transaction tx2 = Transaction.fromGenesis("0xA1", "0xB1", 2000L, 21_000L, 1L, 1L, ""); // Nonce = 1
+        Transaction tx1 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L, "");  // Nonce = 0
+        Transaction tx2 = Transaction.fromGenesis("0xA1", "0xB1", 2000L, 21_000L, 1L, 1L, "");  // Nonce = 1
 
         // Byzantine leader (replica1) creates a block with transactions in the wrong order (tx2 before tx1)
         List<Transaction> badlyOrderedTxs = List.of(tx2, tx1);
@@ -432,8 +431,8 @@ class HotStuffIntegrationTest {
         List<HotStuffImpl> replicas = List.of(r1, r2, r3, r4);
 
         // Create two transactions with the same sender and nonce but different gas limits
-        Transaction tx1 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L, ""); // Gas limit = 21,000
-        Transaction tx2 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 30_000L, 1L, 0L, ""); // Gas limit = 30,000
+        Transaction tx1 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 21_000L, 1L, 0L, "");  // Gas limit = 21,000
+        Transaction tx2 = Transaction.fromGenesis("0xA1", "0xB1", 1000L, 30_000L, 1L, 0L, "");  // Gas limit = 30,000
 
         // Byzantine leader (replica1) creates a block with transactions in the wrong order (tx1 before tx2)
         List<Transaction> badlyOrderedTxs = List.of(tx1, tx2);

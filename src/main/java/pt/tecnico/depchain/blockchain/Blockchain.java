@@ -27,15 +27,14 @@ import org.hyperledger.besu.evm.fluent.EVMExecutor;
 import org.hyperledger.besu.evm.fluent.SimpleWorld;
 import org.hyperledger.besu.evm.frame.MessageFrame;
 import org.hyperledger.besu.evm.worldstate.WorldUpdater;
+import pt.tecnico.depchain.crypto.CryptoUtils;
 import pt.tecnico.depchain.membership.Config;
 import pt.tecnico.depchain.membership.Membership;
-import pt.tecnico.depchain.crypto.CryptoUtils;
 
 /**
  * Represents the blockchain and provides methods for managing blocks, transactions, and state.
  */
 public class Blockchain {
-
     private final String id;
 
     // In-memory blockchain representation
@@ -71,29 +70,19 @@ public class Blockchain {
     }
 
     // Retrieves the ID of the replica.
-    public String getId() {
-        return id;
-    }
+    public String getId() { return id; }
 
     // Retrieves the current block number.
-    public long getBlockNumber() {
-        return blockNumber;
-    }
+    public long getBlockNumber() { return blockNumber; }
 
     // Retrieves the hash of the previous block.
-    public String getPreviousHash() {
-        return previousHash;
-    }
+    public String getPreviousHash() { return previousHash; }
 
     // Get the current blockchain chain
-    public List<Block> getChain() {
-        return chain;
-    }
+    public List<Block> getChain() { return chain; }
 
     // Retrieves the address of a deployed contract by its name.
-    public String getDeployedContractAddress(String contractName) {
-        return deployedContracts.get(contractName);
-    }
+    public String getDeployedContractAddress(String contractName) { return deployedContracts.get(contractName); }
 
     // Checks if an account exists in the blockchain.
     private boolean hasAccount(String logicalAddress) {
@@ -142,7 +131,8 @@ public class Blockchain {
     }
 
     // Called after consensus decide. All replicas apply the block by validating and executing transactions.
-    // Validation is state-based (nonce, balance, gas). All replicas must reach consensus: either ALL accept or ALL reject.
+    // Validation is state-based (nonce, balance, gas). All replicas must reach consensus: either ALL accept or ALL
+    // reject.
     public synchronized List<TxResult> applyCommittedBlock(Block committedBlock) {
         if (committedBlock == null) {
             throw new IllegalStateException("Committed block cannot be null");
@@ -151,20 +141,20 @@ public class Blockchain {
         // Validate block chain integrity
         if (!committedBlock.getPreviousHash().equals(previousHash)) {
             throw new IllegalStateException("Block chain broken: previousHash mismatch. Expected: " + previousHash +
-                    ", got: " + committedBlock.getPreviousHash());
+                                            ", got: " + committedBlock.getPreviousHash());
         }
 
         if (committedBlock.getNumber() != blockNumber) {
             throw new IllegalStateException("Block number mismatch. Expected: " + blockNumber +
-                    ", got: " + committedBlock.getNumber());
+                                            ", got: " + committedBlock.getNumber());
         }
 
         // Validate all transactions before executing any
         // This ensures all replicas either accept or reject the block together
         for (Transaction tx : committedBlock.getTransactions()) {
             if (!isTransactionValidByState(tx, false)) {
-                throw new IllegalStateException("Invalid transaction in block: " + tx.getFrom() + " -> " +
-                        tx.getTo() + " : " + tx.getValue());
+                throw new IllegalStateException("Invalid transaction in block: " + tx.getFrom() + " -> " + tx.getTo() +
+                                                " : " + tx.getValue());
             }
         }
 
@@ -184,7 +174,7 @@ public class Blockchain {
         }
 
         String coinbase = committedBlock.getCoinbase();
-        BigInteger blockReward = BigInteger.valueOf(2); 
+        BigInteger blockReward = BigInteger.valueOf(2);
         BigInteger totalReward = blockReward.add(totalFees);
         MutableAccount leaderAccount = requireAccount(coinbase);
         leaderAccount.incrementBalance(Wei.of(totalReward));
@@ -196,8 +186,8 @@ public class Blockchain {
         persistBlock(committedBlock);
         persistState();
 
-        System.out.println("Committed block applied: " + committedBlock.getNumber() +
-                " with " + committedBlock.getTransactions().size() + " transactions.");
+        System.out.println("Committed block applied: " + committedBlock.getNumber() + " with " +
+                           committedBlock.getTransactions().size() + " transactions.");
         return txResults;
     }
 
@@ -235,20 +225,14 @@ public class Blockchain {
                 gasUsed = GasMechanism.calculateGasCost(tx.getInput());
             } else if (tx.getTo() == null || tx.getTo().isEmpty()) {
                 System.out.println("Contract creation transaction detected, deploying contract");
-                DeploymentResult deployment = deploySmartContract(
-                    tx.getInput(),
-                    tx.getFrom(),
-                    tx.getValue(),
-                    tx.getGasLimit(),
-                    senderNonceBeforeExecution
-                );
+                DeploymentResult deployment = deploySmartContract(tx.getInput(), tx.getFrom(), tx.getValue(),
+                                                                  tx.getGasLimit(), senderNonceBeforeExecution);
                 targetContractAddress = deployment.contractAddress();
                 gasUsed = deployment.gasUsed();
             } else {
                 System.out.println("Contract call transaction detected, executing contract");
-                ContractCallResult result = executeSmartContract(
-                    tx.getInput(), tx.getFrom(), tx.getTo(), tx.getValue(), tx.getGasLimit()
-                );
+                ContractCallResult result =
+                    executeSmartContract(tx.getInput(), tx.getFrom(), tx.getTo(), tx.getValue(), tx.getGasLimit());
                 returnData = result.returnData();
                 opcode = result.opcode();
                 gasUsed = result.gasUsed();
@@ -289,9 +273,8 @@ public class Blockchain {
             System.err.println("Transaction failed: " + e.getMessage());
         }
 
-        return genesis
-            ? new TxResult(tx, gasUsed, executed, returnData, opcode, (byte[]) null)
-            : new TxResult(tx, gasUsed, executed, returnData, opcode, Membership.getPrivateKey(getId()));
+        return genesis ? new TxResult(tx, gasUsed, executed, returnData, opcode, (byte[])null)
+                       : new TxResult(tx, gasUsed, executed, returnData, opcode, Membership.getPrivateKey(getId()));
     }
 
     // Validates a transaction based on the current blockchain state.
@@ -323,8 +306,8 @@ public class Blockchain {
 
             long expectedNonce = getAccountNonce(tx.getFrom());
             if (tx.getNonce() != expectedNonce) {
-                System.err.println("Nonce mismatch for " + tx.getFrom() + ": expected " + expectedNonce +
-                        ", got " + tx.getNonce());
+                System.err.println("Nonce mismatch for " + tx.getFrom() + ": expected " + expectedNonce + ", got " +
+                                   tx.getNonce());
                 return false;
             }
 
@@ -340,8 +323,8 @@ public class Blockchain {
             }
 
             if (!genesisBootstrap && senderBalance.compareTo(BigInteger.valueOf(tx.getValue() + maxPossibleFee)) < 0) {
-                System.err.println("Insufficient balance for " + tx.getFrom() + ": have " + senderBalance +
-                        ", need " + (tx.getValue() + maxPossibleFee));
+                System.err.println("Insufficient balance for " + tx.getFrom() + ": have " + senderBalance + ", need " +
+                                   (tx.getValue() + maxPossibleFee));
                 return false;
             }
 
@@ -363,10 +346,7 @@ public class Blockchain {
     }
 
     // Deploys a smart contract to the blockchain.
-    private DeploymentResult deploySmartContract(String initCode,
-                                                 String senderAddress,
-                                                 long value,
-                                                 long gasLimit,
+    private DeploymentResult deploySmartContract(String initCode, String senderAddress, long value, long gasLimit,
                                                  long senderNonceForContractAddress) {
         Address sender = toEvmAddress(senderAddress);
         Address contractAddress = Address.contractAddress(sender, senderNonceForContractAddress);
@@ -411,9 +391,8 @@ public class Blockchain {
     }
 
     // Executes a smart contract call on the blockchain.
-    private ContractCallResult executeSmartContract(
-        String callData, String senderAddress, String contractAddress, long value, long gasLimit
-    ) {
+    private ContractCallResult executeSmartContract(String callData, String senderAddress, String contractAddress,
+                                                    long value, long gasLimit) {
         Address sender = toEvmAddress(senderAddress);
         Address contract = toEvmAddress(contractAddress);
         MutableAccount contractAccount = evmWorld.getAccount(contract);
@@ -441,17 +420,17 @@ public class Blockchain {
             WorldUpdater worldUpdater = evmWorld.updater();
 
             EVMExecutor evm = EVMExecutor.evm(EvmSpecVersion.CANCUN)
-                .messageFrameType(MessageFrame.Type.MESSAGE_CALL)
-                .sender(sender)
-                .receiver(contract)
-                .contract(contract)
-                .code(contractAccount.getCode())
-                .callData(Bytes.fromHexString(CryptoUtils.normalizeHex(callData)))
-                .ethValue(Wei.of(value))
-                .gas(gasLimit)
-                .tracer(gasTracer)
-                .worldUpdater(worldUpdater)
-                .commitWorldState(false);
+                                  .messageFrameType(MessageFrame.Type.MESSAGE_CALL)
+                                  .sender(sender)
+                                  .receiver(contract)
+                                  .contract(contract)
+                                  .code(contractAccount.getCode())
+                                  .callData(Bytes.fromHexString(CryptoUtils.normalizeHex(callData)))
+                                  .ethValue(Wei.of(value))
+                                  .gas(gasLimit)
+                                  .tracer(gasTracer)
+                                  .worldUpdater(worldUpdater)
+                                  .commitWorldState(false);
 
             evm.execute();
             gasTracer.ensureSuccessful("Contract execution");
@@ -492,8 +471,8 @@ public class Blockchain {
         }
 
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(logicalAddress.getBytes(StandardCharsets.UTF_8));
+            byte[] digest =
+                MessageDigest.getInstance("SHA-256").digest(logicalAddress.getBytes(StandardCharsets.UTF_8));
             StringBuilder builder = new StringBuilder();
             for (int i = digest.length - 20; i < digest.length; i++) {
                 builder.append(String.format("%02x", digest[i]));
@@ -506,7 +485,8 @@ public class Blockchain {
 
     private String loadIstCoinRuntimeCode() throws IOException {
         if (!Files.exists(Config.getIstCoinArtifactPath())) {
-            throw new IOException("ISTCoin artifact file not found: " + Config.getIstCoinArtifactPath().toAbsolutePath());
+            throw new IOException("ISTCoin artifact file not found: " +
+                                  Config.getIstCoinArtifactPath().toAbsolutePath());
         }
 
         JsonObject root = gson.fromJson(Files.readString(Config.getIstCoinArtifactPath()), JsonObject.class);
@@ -565,7 +545,7 @@ public class Blockchain {
                 for (Map.Entry<String, com.google.gson.JsonElement> entry : root.entrySet()) {
                     String address = entry.getKey();
                     if (address.equals("blockNumber") || address.equals("previousHash")) {
-                        continue; 
+                        continue;
                     }
 
                     JsonObject accountJson = entry.getValue().getAsJsonObject();
@@ -578,10 +558,9 @@ public class Blockchain {
                         for (Map.Entry<String, com.google.gson.JsonElement> storageEntry : storageJson.entrySet()) {
                             storage.put(storageEntry.getKey(), storageEntry.getValue().getAsString());
                         }
-                        String code =
-                            accountJson.has("code") && !accountJson.get("code").isJsonNull()
-                                ? accountJson.get("code").getAsString()
-                                : null;
+                        String code = accountJson.has("code") && !accountJson.get("code").isJsonNull()
+                                          ? accountJson.get("code").getAsString()
+                                          : null;
                         state.put(address, new ContractAccount(address, balance, nonce, code, storage));
 
                         if (code != null && !code.isEmpty()) {
@@ -600,7 +579,9 @@ public class Blockchain {
             // Older snapshots can contain the contract account without constructor-initialized storage.
             // Ignore such snapshots and rebuild deterministic state from genesis instead.
             if (hasUninitializedIstCoinSnapshot) {
-                System.err.println("[Blockchain] Ignoring stale state snapshot with empty ISTCoin storage; bootstrapping from genesis.");
+                System.err.println(
+                    "[Blockchain] Ignoring stale state snapshot with empty ISTCoin storage; bootstrapping from " +
+                    "genesis.");
                 return false;
             }
 
@@ -611,7 +592,8 @@ public class Blockchain {
                     Address evmAddress = toEvmAddress(address);
                     MutableAccount evmAccount = evmWorld.getAccount(evmAddress);
                     if (evmAccount == null) {
-                        evmAccount = evmWorld.createAccount(evmAddress, contract.getNonce(), Wei.of(contract.getBalance()));
+                        evmAccount =
+                            evmWorld.createAccount(evmAddress, contract.getNonce(), Wei.of(contract.getBalance()));
                     } else {
                         evmAccount.setBalance(Wei.of(contract.getBalance()));
                         evmAccount.setNonce(contract.getNonce());
@@ -652,7 +634,7 @@ public class Blockchain {
                 System.err.println("Genesis file not found at " + Config.getGenesisPath().toAbsolutePath());
                 return;
             }
-            
+
             if (stateLoaded) {
                 if (chain.isEmpty()) {
                     long headNumber = Math.max(0L, blockNumber - 1L);
@@ -678,7 +660,8 @@ public class Blockchain {
                     Address evmAddress = toEvmAddress(logicalAddress);
                     MutableAccount evmAccount = evmWorld.getAccount(evmAddress);
                     if (evmAccount == null) {
-                        evmAccount = evmWorld.createAccount(evmAddress, contract.getNonce(), Wei.of(contract.getBalance()));
+                        evmAccount =
+                            evmWorld.createAccount(evmAddress, contract.getNonce(), Wei.of(contract.getBalance()));
                     } else {
                         evmAccount.setBalance(Wei.of(contract.getBalance()));
                         evmAccount.setNonce(contract.getNonce());
@@ -700,7 +683,8 @@ public class Blockchain {
             // constructor fields (name/symbol/totalSupply) are initialized in storage.
             if (!stateLoaded) {
                 for (Transaction tx : genesis.getTransactions()) {
-                    if (tx.getInput() != null && !tx.getInput().isEmpty() && (tx.getTo() == null || tx.getTo().isEmpty())) {
+                    if (tx.getInput() != null && !tx.getInput().isEmpty() &&
+                        (tx.getTo() == null || tx.getTo().isEmpty())) {
                         TxResult bootstrapResult = executeTransaction(tx, true);
                         if (!bootstrapResult.getExecuted()) {
                             throw new IllegalStateException("Failed to execute genesis contract bootstrap transaction");
@@ -757,7 +741,7 @@ public class Blockchain {
     // Persists the current blockchain state to a file.
     private void persistState() {
         Map<String, Object> state = new HashMap<>();
-        state.put("blockNumber", blockNumber); 
+        state.put("blockNumber", blockNumber);
         state.put("previousHash", previousHash);
         for (String address : knownAddresses) {
             MutableAccount account = evmWorld.getAccount(toEvmAddress(address));

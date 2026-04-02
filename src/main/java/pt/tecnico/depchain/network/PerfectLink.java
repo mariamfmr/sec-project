@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class PerfectLink {
     private final StubbornLink sl;
-    
+
     // Tracks delivered (senderId|seq) pairs to suppress duplicates
     private final Set<String> seen = ConcurrentHashMap.newKeySet();
 

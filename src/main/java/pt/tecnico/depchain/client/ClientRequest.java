@@ -1,14 +1,12 @@
 package pt.tecnico.depchain.client;
 
-import pt.tecnico.depchain.crypto.CryptoUtils;
-import pt.tecnico.depchain.blockchain.Transaction;
-
-
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.UUID;
+import pt.tecnico.depchain.blockchain.Transaction;
+import pt.tecnico.depchain.crypto.CryptoUtils;
 
 /**
  * ClientRequest represents a request sent by a client to the service, containing the client's command and metadata.
@@ -22,7 +20,8 @@ public class ClientRequest implements Serializable {
     private final long timestamp;
     private byte[] signature;
 
-    // Constructs a new ClientRequest with the given client ID, command string, and automatically generated request ID and timestamp.
+    // Constructs a new ClientRequest with the given client ID, command string, and automatically generated request ID
+    // and timestamp.
     public ClientRequest(String clientId, String command) {
         this.clientId = clientId;
         this.command = command;
@@ -36,29 +35,17 @@ public class ClientRequest implements Serializable {
         return s.getBytes(StandardCharsets.UTF_8);
     }
 
-    public String getClientId() {
-        return clientId;
-    }
+    public String getClientId() { return clientId; }
 
-    public String getRequestId() {
-        return requestId;
-    }
+    public String getRequestId() { return requestId; }
 
-    public String getCommand() {
-        return command;
-    }
+    public String getCommand() { return command; }
 
-    public long getTimestamp() {
-        return timestamp;
-    }
+    public long getTimestamp() { return timestamp; }
 
-    public byte[] getSignature() {
-        return signature;
-    }
+    public byte[] getSignature() { return signature; }
 
-    public void setSignature(byte[] signature) {
-        this.signature = signature;
-    }
+    public void setSignature(byte[] signature) { this.signature = signature; }
 
     public static String encodeTransaction(Transaction transaction) throws Exception {
         byte[] serialized = CryptoUtils.serializeObject(transaction);
@@ -67,7 +54,7 @@ public class ClientRequest implements Serializable {
     }
 
     public static Transaction decodeTransaction(String command) throws Exception {
-        String[] parts = command.split(":", 2); // Split into type and Base64 data
+        String[] parts = command.split(":", 2);  // Split into type and Base64 data
         if (parts.length != 2) {
             throw new IllegalArgumentException("Invalid command format");
         }

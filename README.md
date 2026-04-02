@@ -13,7 +13,7 @@ A Java/Maven prototype of a Byzantine fault-tolerant blockchain-style log using 
 
 ## Prerequisites
 
-- Java 17+
+- Java 21+
 - Maven 3.8+
 - `keytool` (included with JDK)
 
@@ -42,6 +42,21 @@ mvn clean compile
 ```bash
 ./scripts/generate_threshold_keys.sh
 ```
+
+## Quick run
+
+You can launch all replicas and both clients automatically (uses `gnome-terminal` or `x-terminal-emulator`):
+
+```bash 
+./scripts/run.sh
+```
+
+This script compiles the project and opens new terminal windows for:
+
+- `replica1` to `replica4`
+- `client1` and `client2`
+
+If no supported terminal launcher is found, it prints the commands so you can run them manually.
 
 ## Run replicas
 

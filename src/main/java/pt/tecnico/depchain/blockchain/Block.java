@@ -20,25 +20,15 @@ public class Block {
         this.coinbase = coinbase;
     }
 
-    public long getNumber() {
-        return number;
-    }
+    public long getNumber() { return number; }
 
-    public String getHash() {
-        return hash;
-    }
+    public String getHash() { return hash; }
 
-    public String getPreviousHash() {
-        return previousHash;
-    }
+    public String getPreviousHash() { return previousHash; }
 
-    public List<Transaction> getTransactions() {
-        return transactions;
-    }
+    public List<Transaction> getTransactions() { return transactions; }
 
-    public String getCoinbase() {
-        return coinbase;
-    }
+    public String getCoinbase() { return coinbase; }
 
     @Override
     public boolean equals(Object obj) {
@@ -48,19 +38,15 @@ public class Block {
         if (obj == null || obj.getClass() != getClass()) {
             return false;
         }
-        Block other = (Block) obj;
-        return this.hash.equals(other.hash) && this.previousHash.equals(other.previousHash)
-                && this.transactions.equals(other.transactions) && this.coinbase.equals(other.coinbase);
+        Block other = (Block)obj;
+        return this.hash.equals(other.hash) && this.previousHash.equals(other.previousHash) &&
+            this.transactions.equals(other.transactions) && this.coinbase.equals(other.coinbase);
     }
-
 
     @Override
     public String toString() {
-        return "Block{" +
-                "hash='" + hash + '\'' +
-                ", previousHash='" + previousHash + '\'' +
-                ", transactions=" + transactions +
-                ", coinbase='" + coinbase + '\'' +
-                '}';
+        return "Block{"
+            + "hash='" + hash + '\'' + ", previousHash='" + previousHash + '\'' + ", transactions=" + transactions +
+            ", coinbase='" + coinbase + '\'' + '}';
     }
 }

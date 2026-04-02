@@ -1,15 +1,13 @@
 package pt.tecnico.depchain.client;
 
-import pt.tecnico.depchain.blockchain.TxResult;
-
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import pt.tecnico.depchain.blockchain.TxResult;
 
 /**
  * ClientReply represents a reply sent by a replica to the client in response to a command.
  */
 public class ClientReply implements Serializable {
-    
     private static final long serialVersionUID = 1L;
     private final String replicaId;
     private final String requestId;
@@ -17,7 +15,7 @@ public class ClientReply implements Serializable {
     private final boolean executed;
     private final String returnData;
     private final String opcode;
-    private byte[] signature; 
+    private byte[] signature;
 
     public ClientReply(String replicaId, String requestId, long view, TxResult result) {
         this.replicaId = replicaId;
@@ -25,10 +23,11 @@ public class ClientReply implements Serializable {
         this.view = view;
         this.executed = result.getExecuted();
         this.returnData = result.getReturnData();
-        this.opcode = result.getOpcode();   
+        this.opcode = result.getOpcode();
     }
 
-    public ClientReply(String replicaId, String requestId, long view, boolean executed, String returnData, String opcode) {
+    public ClientReply(String replicaId, String requestId, long view, boolean executed, String returnData,
+                       String opcode) {
         this.replicaId = replicaId;
         this.requestId = requestId;
         this.view = view;
@@ -53,12 +52,8 @@ public class ClientReply implements Serializable {
 
     @Override
     public String toString() {
-        return "ClientReply{" +
-                "replicaId='" + replicaId + '\'' +
-                ", requestId='" + requestId + '\'' +
-                ", executed=" + executed +
-                ", returnData='" + returnData + '\'' +
-                ", opcode='" + opcode + '\'' +
-                '}';
+        return "ClientReply{"
+            + "replicaId='" + replicaId + '\'' + ", requestId='" + requestId + '\'' + ", executed=" + executed +
+            ", returnData='" + returnData + '\'' + ", opcode='" + opcode + '\'' + '}';
     }
 }

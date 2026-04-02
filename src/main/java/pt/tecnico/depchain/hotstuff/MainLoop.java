@@ -10,7 +10,7 @@ import pt.tecnico.depchain.client.ClientRequest;
 import pt.tecnico.depchain.network.AuthenticatedPerfectLink;
 
 /**
- * MainLoop is responsible for handling incoming messages, 
+ * MainLoop is responsible for handling incoming messages,
  * differentiating between client requests and protocol messages
  */
 public class MainLoop implements Runnable {
@@ -78,7 +78,6 @@ public class MainLoop implements Runnable {
             System.out.println("MainLoop stopped.");
         }
     }
-
 
     // Attempts to deserialize a byte array into a valid object
     private Object tryDeserializeJavaObject(byte[] data) {

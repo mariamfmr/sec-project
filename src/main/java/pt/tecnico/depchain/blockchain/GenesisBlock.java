@@ -8,9 +8,9 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -20,14 +20,13 @@ import java.util.Map;
 public class GenesisBlock extends Block {
     private final Map<String, Account> state;
 
-    public GenesisBlock(long number, String hash, String previousHash, List<Transaction> transactions, Map<String, Account> state) {
+    public GenesisBlock(long number, String hash, String previousHash, List<Transaction> transactions,
+                        Map<String, Account> state) {
         super(number, hash, previousHash, transactions == null ? Collections.emptyList() : transactions, "");
         this.state = state == null ? Collections.emptyMap() : Collections.unmodifiableMap(state);
     }
 
-    public Map<String, Account> getState() {
-        return this.state;
-    }
+    public Map<String, Account> getState() { return this.state; }
 
     // Loads a GenesisBlock from a JSON file.
     public static GenesisBlock loadFromJson(Path filePath) throws IOException {
@@ -40,15 +39,13 @@ public class GenesisBlock extends Block {
         }
 
         String hash = root.has("block_hash") ? root.get("block_hash").getAsString() : "0xgenesis";
-        String previousHash =
-            root.has("previous_block_hash") && !root.get("previous_block_hash").isJsonNull()
-                ? root.get("previous_block_hash").getAsString()
-                : "0";
+        String previousHash = root.has("previous_block_hash") && !root.get("previous_block_hash").isJsonNull()
+                                  ? root.get("previous_block_hash").getAsString()
+                                  : "0";
 
         Map<String, Account> state = new HashMap<>();
-        JsonObject stateJson = root.has("state") && root.get("state").isJsonObject()
-            ? root.getAsJsonObject("state")
-            : new JsonObject();
+        JsonObject stateJson =
+            root.has("state") && root.get("state").isJsonObject() ? root.getAsJsonObject("state") : new JsonObject();
         for (Map.Entry<String, JsonElement> entry : stateJson.entrySet()) {
             String address = entry.getKey();
             JsonObject accountJson = entry.getValue().getAsJsonObject();
@@ -62,10 +59,9 @@ public class GenesisBlock extends Block {
                 for (Map.Entry<String, JsonElement> storageEntry : storageJson.entrySet()) {
                     storage.put(storageEntry.getKey(), storageEntry.getValue().getAsString());
                 }
-                String code =
-                    accountJson.has("code") && !accountJson.get("code").isJsonNull()
-                        ? accountJson.get("code").getAsString()
-                        : null;
+                String code = accountJson.has("code") && !accountJson.get("code").isJsonNull()
+                                  ? accountJson.get("code").getAsString()
+                                  : null;
                 state.put(address, new ContractAccount(address, balance, nonce, code, storage));
             } else {
                 state.put(address, new Account(address, balance, nonce));
@@ -74,8 +70,8 @@ public class GenesisBlock extends Block {
 
         List<Transaction> transactions = new ArrayList<>();
         JsonArray txsJson = root.has("transactions") && root.get("transactions").isJsonArray()
-            ? root.getAsJsonArray("transactions")
-            : new JsonArray();
+                                ? root.getAsJsonArray("transactions")
+                                : new JsonArray();
 
         for (JsonElement txElement : txsJson) {
             JsonObject tx = txElement.getAsJsonObject();
@@ -89,9 +85,11 @@ public class GenesisBlock extends Block {
 
             transactions.add(Transaction.fromGenesis(from, to, value, gasLimit, gasPrice, nonce, input));
             if (input != null && !input.isEmpty()) {
-                System.out.println("Loaded contract-style transaction from genesis: " + from + " -> " + to + " | value: " + value + " | input: " + input);
+                System.out.println("Loaded contract-style transaction from genesis: " + from + " -> " + to +
+                                   " | value: " + value + " | input: " + input);
             } else {
-                System.out.println("Loaded transfer-style transaction from genesis: " + from + " -> " + to + " | value: " + value);
+                System.out.println("Loaded transfer-style transaction from genesis: " + from + " -> " + to +
+                                   " | value: " + value);
             }
         }
 
@@ -102,6 +100,6 @@ public class GenesisBlock extends Block {
 
     // Converts the GenesisBlock into a Block object.
     public Block GenesisToBlock() {
-        return new Block(getNumber(), getHash(), getPreviousHash(), getTransactions(), "" );
+        return new Block(getNumber(), getHash(), getPreviousHash(), getTransactions(), "");
     }
 }

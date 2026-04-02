@@ -10,7 +10,7 @@ import java.net.InetAddress;
  * Provides raw UDP send/receive with no retries, no authentication, and no
  * de-duplication.
  *
- * Properties: 
+ * Properties:
  *  -Fair-loss: every message sent infinitely often is eventually received.
  *  - Finite duplication: a message is not duplicated infinitely many times.
  *  - No creation: no message is delivered that was never sent.

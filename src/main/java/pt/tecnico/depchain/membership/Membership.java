@@ -23,7 +23,7 @@ import threshsig.KeyShare;
 public final class Membership {
     // Keypairs
     private static final Map<String, PublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
-    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>(); 
+    private static final Map<String, PrivateKey> PRIVATE_KEYS = new ConcurrentHashMap<>();
 
     // Replica config
     private static final Map<String, String> HOSTS = new ConcurrentHashMap<>();
@@ -63,7 +63,7 @@ public final class Membership {
 
     public static String getAddress(String id) { return getCanonicalAddress(id); }
 
-    // Registers replica 
+    // Registers replica
     public static void register(String id, String host, int port, String selfAddress) {
         if (id == null) return;
         HOSTS.put(id, host);
@@ -71,7 +71,7 @@ public final class Membership {
         ADDRESSMAP.put(id, selfAddress);
     }
 
-    // Registers client 
+    // Registers client
     public static void registerClient(String id, String host, int port, String selfAddress) {
         if (id == null) return;
         CLIENTHOSTS.put(id, host);
@@ -249,7 +249,7 @@ public final class Membership {
 
             // Skip non-replica entries
             if (!HOSTS.containsKey(replicaId)) {
-                continue;  
+                continue;
             }
 
             PublicKey replicaPublicKey = entry.getValue();

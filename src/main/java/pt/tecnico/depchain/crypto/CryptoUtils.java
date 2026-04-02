@@ -106,14 +106,13 @@ public final class CryptoUtils {
     // Normalizes a hexadecimal string to ensure it has the "0x" prefix.
     public static String normalizeHex(String hex) {
         if (hex == null) {
-            return null; // Return null for invalid input
+            return null;  // Return null for invalid input
         }
         String trimmed = hex.trim();
         if (trimmed.isEmpty()) {
-            return null; // Return null for empty input
+            return null;  // Return null for empty input
         }
-        return (trimmed.startsWith("0x") || trimmed.startsWith("0X")) 
-            ? "0x" + trimmed.substring(2).toLowerCase() 
-            : "0x" + trimmed.toLowerCase();
+        return (trimmed.startsWith("0x") || trimmed.startsWith("0X")) ? "0x" + trimmed.substring(2).toLowerCase()
+                                                                      : "0x" + trimmed.toLowerCase();
     }
 }
